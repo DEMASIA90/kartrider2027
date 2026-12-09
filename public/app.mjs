@@ -91,11 +91,16 @@ function onKeyUp(e) {
   }
 }
 window.addEventListener("keydown", onKeyDown, { capture: true });
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape") goBack();
+});
 window.addEventListener("keyup", onKeyUp, { capture: true });
 window.addEventListener("blur", () => {
   keys.clear();
   touch.clear();
   document.querySelectorAll("#touch button").forEach((b) => b.classList.remove("active"));
+  stick.id = null;
+  stick.nx = stick.ny = 0;
 });
 // accidental Ctrl+W during a race (cannot be blocked by pages) → ask before leaving
 window.addEventListener("beforeunload", (e) => {
@@ -121,11 +126,70 @@ for (const b of document.querySelectorAll("#touch button")) {
   b.addEventListener("pointercancel", up);
   b.addEventListener("lostpointercapture", up);
 }
+// ---- right-thumb analog stick (floating: appears where the thumb lands)
+const stick = { id: null, nx: 0, ny: 0 };
+{
+  const zone = document.getElementById("stick"),
+    base = zone.querySelector(".stick-base"),
+    knob = base.querySelector("em"),
+    R = 58;
+  let cx = 0,
+    cy = 0;
+  const place = (e) => {
+    const r = zone.getBoundingClientRect();
+    cx = e.clientX;
+    cy = e.clientY;
+    base.style.left = `${cx - r.left}px`;
+    base.style.top = `${cy - r.top}px`;
+  };
+  const move = (e) => {
+    let dx = e.clientX - cx,
+      dy = e.clientY - cy;
+    const d = Math.hypot(dx, dy);
+    if (d > R) {
+      // drag the base along so the stick never "runs out"
+      cx += (dx / d) * (d - R);
+      cy += (dy / d) * (d - R);
+      const r = zone.getBoundingClientRect();
+      base.style.left = `${cx - r.left}px`;
+      base.style.top = `${cy - r.top}px`;
+      dx = e.clientX - cx;
+      dy = e.clientY - cy;
+    }
+    stick.nx = dx / R;
+    stick.ny = dy / R;
+    knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    zone.classList.toggle("up", stick.ny < -0.3);
+    zone.classList.toggle("down", stick.ny > 0.35);
+  };
+  const end = (e) => {
+    if (e.pointerId !== stick.id) return;
+    stick.id = null;
+    stick.nx = stick.ny = 0;
+    knob.style.transform = "translate(-50%, -50%)";
+    zone.classList.remove("active", "up", "down");
+    base.style.left = base.style.top = "";
+  };
+  zone.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (stick.id !== null) return;
+    stick.id = e.pointerId;
+    zone.setPointerCapture(e.pointerId);
+    zone.classList.add("active");
+    place(e);
+    move(e);
+  });
+  zone.addEventListener("pointermove", (e) => e.pointerId === stick.id && move(e));
+  zone.addEventListener("pointerup", end);
+  zone.addEventListener("pointercancel", end);
+  zone.addEventListener("lostpointercapture", end);
+}
 function readInput() {
   const held = (k) => touch.has(k) || [...keys].some((c) => keyMap[c] === k);
-  input.gas = held("gas") ? 1 : 0;
-  input.brake = held("brake") ? 1 : 0;
-  input.steer = Number(held("left")) - Number(held("right"));
+  const dead = (v, d = 0.18) => (Math.abs(v) < d ? 0 : Math.sign(v) * Math.min(1, (Math.abs(v) - d) / (1 - d)));
+  input.gas = held("gas") || stick.ny < -0.3 ? 1 : 0;
+  input.brake = held("brake") || stick.ny > 0.35 ? 1 : 0;
+  input.steer = clamp(Number(held("left")) - Number(held("right")) - dead(stick.nx), -1, 1);
   input.drift = held("drift");
   return input;
 }
@@ -442,7 +506,60 @@ async function leave() {
   backToMenu();
 }
 $("leave").onclick = leave;
-$("exit").onclick = leave;
+$("exit").onclick = () => goBack();
+
+// ------------------------------------------------------------------ confirm dialog + phone "back" button
+let confirmResolve = null;
+function askConfirm(text, yes = "확인", no = "취소") {
+  $("confirmText").textContent = text;
+  $("confirmYes").textContent = yes;
+  $("confirmNo").textContent = no;
+  show("confirm", true);
+  return new Promise((res) => (confirmResolve = res));
+}
+for (const [id, v] of [["confirmYes", true], ["confirmNo", false]])
+  $(id).onclick = () => {
+    show("confirm", false);
+    armBack();
+    confirmResolve?.(v);
+    confirmResolve = null;
+  };
+const confirmOpen = () => !$("confirm").classList.contains("hidden");
+// in-app "back": race → (ask) leave · lobby/results → menu · menu → (ask) quit
+async function goBack() {
+  if (confirmOpen()) {
+    $("confirmNo").click();
+    return;
+  }
+  if (mode === "race") {
+    if (await askConfirm(net || p2p ? "레이스를 그만두고 나갈까요?" : "레이스를 그만두고 메뉴로 갈까요?", "나가기")) leave();
+  } else if (mode === "lobby" || mode === "results") leave();
+  else if (await askConfirm("게임을 종료할까요?", "종료")) quitGame();
+}
+function quitGame() {
+  leavingApp = true;
+  window.close(); // works for installed web apps
+  history.go(history.state?.tk === "guard" ? -2 : -1); // otherwise leave the page like a normal "back"
+  setTimeout(() => {
+    leavingApp = false;
+    armBack();
+    report("브라우저 탭을 닫으면 게임이 종료됩니다.");
+  }, 600);
+}
+// keep one extra history entry on top so the phone's back button is handled by the game.
+// (Chrome ignores entries added without a tap, so (re)arm it on user interaction.)
+let leavingApp = false;
+function armBack() {
+  if (leavingApp || history.state?.tk === "guard") return;
+  history.pushState({ tk: "guard" }, "");
+}
+history.replaceState({ tk: "root" }, "");
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, armBack, { capture: true });
+addEventListener("popstate", () => {
+  if (leavingApp || history.state?.tk === "guard") return;
+  armBack();
+  goBack();
+});
 // the room is destroyed when a race ends → everyone returns to the menu
 $("retry").onclick = leave;
 
@@ -511,9 +628,13 @@ $("sound").onclick = async () => {
     }
   } else if (engineGain) engineGain.gain.value = 0;
 };
+const touchItemBtn = [document.querySelector('#touch [data-key="use"]'), document.querySelector('#touch [data-key="use2"]')];
 function setSlot(i, k, it) {
   const b = $("slot" + i);
   if (b.dataset.item === k) return;
+  // phone: show the item on the 1 / 2 buttons
+  touchItemBtn[i].innerHTML = it ? `<span style="font-size:26px">${it.icon}</span>` : String(i + 1);
+  touchItemBtn[i].classList.toggle("full-slot", !!it);
   b.dataset.item = k;
   b.innerHTML = `<small>${i + 1}</small><span>${it ? it.icon : "—"}</span>${it ? `<b>${it.name}</b>` : ""}`;
   b.style.background = it ? `radial-gradient(circle at 50% 35%, ${it.color}88, #0d1d31ee 70%)` : "";
@@ -721,6 +842,7 @@ function results(s) {
 // one simulation / networking step (runs from rAF, or from a worker timer when the host's tab is hidden)
 function simulate(dt) {
   if (mode !== "race" || !game) return;
+  if (local && !p2p && confirmOpen()) return; // solo race pauses while a dialog is open
   readInput();
   if (local) {
     acc += dt;

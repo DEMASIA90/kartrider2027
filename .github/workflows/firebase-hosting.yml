@@ -1,0 +1,26 @@
+# Firebase Hosting 자동 배포 (https://kartrider2027.web.app)
+# 저장소 Settings → Secrets and variables → Actions 에 FIREBASE_SERVICE_ACCOUNT 비밀값을 넣어야 동작합니다.
+# 비밀값이 없으면 이 작업은 건너뜁니다(GitHub Pages 배포는 main.yml 이 따로 담당).
+name: Deploy to Firebase Hosting
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - id: check
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$SA" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "::notice::FIREBASE_SERVICE_ACCOUNT 비밀값이 없어 Firebase 배포를 건너뜁니다."; fi
+      - if: steps.check.outputs.ok == '1'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.ok == '1'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: sadantcart
+          channelId: live

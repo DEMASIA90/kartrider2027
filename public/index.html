@@ -129,13 +129,13 @@
         </div>
       </div>
       <div id="touch">
+        <!-- left thumb: items · drift · brake -->
         <div class="touch-left">
-          <button data-key="left">◀</button><button data-key="right">▶</button><button data-key="drift">DRIFT</button>
+          <button data-key="use" class="item">1</button><button data-key="use2" class="item">2</button
+          ><button data-key="drift">DRIFT</button><button data-key="brake">BRAKE</button>
         </div>
-        <div class="touch-right">
-          <button data-key="use">1</button><button data-key="use2">2</button><button data-key="brake">BRAKE</button
-          ><button data-key="gas">▲</button>
-        </div>
+        <!-- right thumb: analog stick (↑ accelerate, ↓ brake/reverse, ←→ steer, diagonals) -->
+        <div id="stick"><div class="stick-base"><i></i><b class="up">▲</b><b class="down">▼</b><b class="left">◀</b><b class="right">▶</b><em></em></div></div>
       </div>
     </div>
     <section id="results" class="panel hidden">
@@ -144,6 +144,12 @@
       <div id="resultList"></div>
       <button id="retry" class="primary">메뉴로 돌아가기</button>
     </section>
+    <div id="confirm" class="hidden">
+      <div class="confirm-box">
+        <p id="confirmText"></p>
+        <div><button id="confirmNo" class="secondary">취소</button><button id="confirmYes" class="primary">확인</button></div>
+      </div>
+    </div>
     <div id="fallback" class="hidden">3D 모듈 또는 WebGL 사용 불가 · 2D 호환 모드</div>
     <script type="module" src="./app.mjs"></script>
   </body>
