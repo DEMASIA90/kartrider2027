@@ -1,3 +1,4 @@
+import { KARTS, getKart, kartPhysics } from "./karts.mjs";
 // TURBO KART — shared race rules (no Three.js / DOM). Runs in browser (solo) and on the server (online).
 // v0.2: 2x wider tracks, elevation, dash panels, jump ramps (+ gaps), KartRider-style item mode, start/instant boost.
 
@@ -338,11 +339,13 @@ export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], co
       lane = (col - 1.5) * W * 0.22 + (row % 2 ? W * 0.11 : 0),
       p = at(track, s, lane),
       a = Math.atan2(p.tx, p.tz);
+    const model = h ? getKart(h.kart) : KARTS[(i + (seed >>> 0) % KARTS.length) % KARTS.length];
     return {
+      kart: model.id,
       id: h?.id || `bot${i}`,
       name: h?.name || BOT_NAMES[i] || `BOT ${i + 1}`,
       ai: !h,
-      color: COLORS[i],
+      color: model.color,
       x: p.x,
       z: p.z,
       y: p.y,
@@ -457,28 +460,29 @@ function hit(g, r, type, src) {
     emit(g, "block", r, { x: r.x, y: r.y, z: r.z, by: src?.id });
     return false;
   }
+  const recovery = kartPhysics(r.kart).recovery;
   r.inv = 0.9;
   r.boost = 0;
   r.magnet = 0;
   r.drift = false;
   if (type === "spin") {
-    r.stun = Math.max(r.stun, 1.15);
-    r.spin = 1.15;
+    r.stun = Math.max(r.stun, 1.15 / recovery);
+    r.spin = 1.15 / recovery;
     r.speed *= 0.35;
   } else if (type === "launch") {
-    r.stun = Math.max(r.stun, 1.55);
-    r.spin = 1.55;
+    r.stun = Math.max(r.stun, 1.55 / recovery);
+    r.spin = 1.55 / recovery;
     r.speed *= 0.25;
     r.air = true;
-    r.vy = 10.5;
+    r.vy = 10.5 / Math.sqrt(recovery);
   } else if (type === "trap") {
-    r.trap = 1.9;
+    r.trap = 1.9 / recovery;
     r.stun = 0;
   } else if (type === "shrink") {
-    r.shrink = 3.4;
+    r.shrink = 3.4 / recovery;
     r.speed *= 0.55;
   } else if (type === "ink") {
-    r.ink = 3.6;
+    r.ink = 3.6 / recovery;
   }
   emit(g, "hit", r, { kind: type, x: r.x, y: r.y, z: r.z, by: src?.id });
   return true;
@@ -683,6 +687,7 @@ export function step(g, dt) {
       }
       continue;
     }
+    const spec = kartPhysics(r.kart);
     const i = r.ai ? bot(g, r, dt) : r.input;
     if (!r.ai) {
       for (const k of ["use", "use2", "swap", "reset"])
@@ -738,14 +743,14 @@ export function step(g, dt) {
     r.drift = wantDrift;
     if (wantDrift) {
       r.driftTime += dt;
-      r.charge = clamp(r.charge + dt * 0.26 * Math.abs(i.steer) * clamp(r.speed / KART.max, 0, 1.2), 0, 1);
+      r.charge = clamp(r.charge + dt * 0.26 * spec.charge * Math.abs(i.steer) * clamp(r.speed / KART.max, 0, 1.2), 0, 1);
     }
     // ---- longitudinal ----
     const behindLead = clamp((lead - r.progress) / 360, 0, 1);
     const catchup = 1 + behindLead * 0.08;
     const shrinkK = r.shrink > 0 ? 0.62 : 1;
     const skill = r.ai ? r.skill : 1;
-    let max = (r.boost > 0 ? KART.boostMax : KART.max * catchup) * shrinkK * skill;
+    let max = (r.boost > 0 ? KART.boostMax : KART.max * catchup) * shrinkK * skill * spec.speed;
     if (r.magnet > 0) max = Math.max(max, 47 * skill);
     const gas = locked ? 0 : i.gas,
       brake = r.stun > 0 ? 0.6 : locked ? 0 : i.brake;
@@ -755,14 +760,14 @@ export function step(g, dt) {
       const drag = dt * (2 + Math.abs(r.speed) * 0.08);
       r.speed = Math.sign(r.speed) * Math.max(0, Math.abs(r.speed) - drag);
     } else {
-      const acc = gas * (r.boost > 0 || r.magnet > 0 ? KART.boostAccel : KART.accel * (1 - (r.speed / max) * 0.55)) - brake * KART.brake - (r.drift ? 1.6 : 0) - 0.8;
+      const acc = gas * (r.boost > 0 || r.magnet > 0 ? KART.boostAccel * spec.accel : KART.accel * spec.accel * (1 - (r.speed / max) * 0.55)) - brake * KART.brake - (r.drift ? 1.6 : 0) - 0.8;
       r.speed = clamp(r.speed + dt * acc, KART.reverse, Math.max(max, r.speed - dt * 22));
       if (r.speed > max) r.speed = Math.max(max, r.speed - dt * 22);
     }
     if (r.stun > 0 || r.trap > 0) r.speed = Math.max(0, r.speed);
     // ---- steering ----
     const steer = locked ? 0 : i.steer * (r.speed < 0 ? -1 : 1);
-    const turnRate = (r.drift ? 2.45 : 1.85) * clamp(Math.abs(r.speed) / 9, 0, 1) * (r.air ? 0.35 : 1);
+    const turnRate = (r.drift ? 2.45 : 1.85) * clamp(Math.abs(r.speed) / 9, 0, 1) * (r.air ? 0.35 : 1) * spec.handling;
     r.yaw += steer * turnRate * dt;
     // surface grip (map + ice zones)
     let grip = T.grip;
@@ -796,7 +801,7 @@ export function step(g, dt) {
       const tang = Math.atan2(p.tx, p.tz) + (Math.abs(angleDiff(r.heading, Math.atan2(p.tx, p.tz))) > Math.PI / 2 ? Math.PI : 0);
       const impact = Math.abs(Math.sin(angleDiff(r.heading, tang)));
       if (r.wallCd === 0 && impact > 0.12) {
-        r.speed *= 1 - clamp(impact * 0.7, 0.05, 0.6);
+        r.speed *= 1 - clamp(impact * 0.7 / Math.sqrt(spec.mass), 0.05, 0.6);
         r.wallCd = 0.35;
         emit(g, "wall", r, { x: r.x, y: r.y, z: r.z, power: impact });
       }
@@ -900,17 +905,19 @@ export function step(g, dt) {
         dz = r.z - o.z,
         d = Math.hypot(dx, dz);
       if (d > 0 && d < 1.9) {
-        const push = (1.9 - d) * 0.5;
-        r.x += (dx / d) * push;
-        r.z += (dz / d) * push;
-        o.x -= (dx / d) * push;
-        o.z -= (dz / d) * push;
+        const mr = kartPhysics(r.kart).mass, mo = kartPhysics(o.kart).mass;
+        const push = 1.9 - d, pr = push * mo / (mr + mo), po = push * mr / (mr + mo);
+        r.x += (dx / d) * pr;
+        r.z += (dz / d) * pr;
+        o.x -= (dx / d) * po;
+        o.z -= (dz / d) * po;
         const rel = Math.abs(r.speed - o.speed);
         if (rel > 5) {
           const fast = r.speed > o.speed ? r : o,
             slow = fast === r ? o : r;
-          fast.speed *= 0.97;
-          slow.speed = Math.min(slow.speed + rel * 0.25, fast.speed);
+          const mf = kartPhysics(fast.kart).mass, ms = kartPhysics(slow.kart).mass;
+          fast.speed *= 1 - 0.06 * ms / (mf + ms);
+          slow.speed = Math.min(slow.speed + rel * 0.5 * mf / (mf + ms), fast.speed);
           if (fast.wallCd === 0) {
             fast.wallCd = 0.3;
             emit(g, "bump", fast, { x: (r.x + o.x) / 2, y: (r.y + o.y) / 2 + 0.5, z: (r.z + o.z) / 2 });

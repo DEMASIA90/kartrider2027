@@ -1,9 +1,9 @@
 // TURBO KART service worker — makes the game installable and loadable offline (AI race).
 // Game files: network first (so every update shows up immediately), cache as fallback.
 // Three.js / icons: cache first (they never change).
-const CACHE = "turbo-kart-v6";
+const CACHE = "turbo-kart-v7";
 const CORE = [
-  "./", "./index.html", "./style.css", "./app.mjs", "./core.mjs", "./visual.mjs", "./p2p.mjs", "./netsync.mjs",
+  "./", "./index.html", "./style.css", "./app.mjs", "./core.mjs", "./karts.mjs", "./visual.mjs", "./p2p.mjs", "./netsync.mjs",
   "./firebase-config.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png",
   "./vendor/three.module.min.js", "./vendor/three.core.min.js",
   "./vendor/addons/postprocessing/EffectComposer.js", "./vendor/addons/postprocessing/RenderPass.js",

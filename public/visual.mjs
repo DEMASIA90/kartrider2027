@@ -1,3 +1,4 @@
+import { getKart, kartPhysics } from "./karts.mjs";
 // TURBO KART — rendering. Three.js scene (terrain, sky, PBR karts, particles, bloom) with a 2D canvas fallback.
 import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs";
 
@@ -148,7 +149,9 @@ function fallback(host) {
         }
         ctx.fillStyle = hex(o.color);
         ctx.beginPath();
-        ctx.roundRect(-0.85, -1.4, 1.7, 2.8, 0.4);
+        const shape = getKart(o.kart).shape;
+        const wide = ["truck","buggy","beetle"].includes(shape);
+        ctx.roundRect(wide?-1.05:-.85, -1.4, wide?2.1:1.7, 2.8, ["bubble","beetle","roadster"].includes(shape)?.8:shape==="truck"?.08:.35);
         ctx.fill();
         ctx.restore();
       }
@@ -896,34 +899,72 @@ function threeVisual(host, T, addons, initialQuality) {
   function makeCar(r) {
     const g = new T.Group();
     scene.add(g);
-    const paint = new T.MeshPhysicalMaterial({ color: r.color, metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 });
+    const model = getKart(r.kart);
+    const paint = new T.MeshPhysicalMaterial({ color: r.kart ? model.color : r.color, metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 });
     const suit = std(r.color, 0.05, 0.62);
-    const white = std(0xf4f7fb, 0.1, 0.35);
+    const white = std(model.accent, 0.1, 0.35);
     const tail = glow(0xff2a3a, 1.6);
     const root = new T.Group(); // pitch/roll/flip
     g.add(root);
     const body = new T.Group(); // bounce
     root.add(body);
-    mesh(KG.body, paint, body, 0, 0, 0);
-    mesh(box, darkMat, body, 0, 0.3, 0, 1.6, 0.16, 2.9);
-    for (const side of [-1, 1]) {
-      mesh(KG.pod, paint, body, side * 0.86, 0.5, -0.05, 1, 1, 1);
-      mesh(box, white, body, side * 0.6, 0.7, 1.05, 0.26, 0.04, 0.9).rotation.x = -0.08;
-      mesh(sphere, headMat, body, side * 0.45, 0.6, 1.62, 0.12, 0.08, 0.05, false);
-      const tl = mesh(box, tail, body, side * 0.55, 0.78, -1.62, 0.32, 0.1, 0.05, false);
-      tl.userData.tail = true;
-      const pipe = mesh(cyl, chromeMat, body, side * 0.34, 0.56, -1.66, 0.11, 0.42, 0.11);
-      pipe.rotation.x = Math.PI / 2;
-      mesh(cyl, darkMat, body, side * 0.34, 0.56, -1.88, 0.075, 0.02, 0.075, false).rotation.x = Math.PI / 2;
-      mesh(box, darkMat, body, side * 0.72, 1.24, -1.42, 0.06, 0.42, 0.42);
+    const shape = model.shape;
+    const B = (m,x,y,z,w,h,l) => mesh(box,m,body,x,y,z,w,h,l);
+    const E = (m,x,y,z,w,h,l) => mesh(sphere,m,body,x,y,z,w,h,l);
+    const C = (m,x,y,z,w,h,l) => mesh(cyl,m,body,x,y,z,w,h,l);
+    const aero = ['formula','rocket','stealth'].includes(shape);
+    const truck = shape === 'truck', buggy = shape === 'buggy', bubble = shape === 'bubble', beetle = shape === 'beetle', rally = shape === 'rally', roadster = shape === 'roadster';
+    B(darkMat,0,.29,0,1.55,.16,2.8);
+    if (shape === 'classic') mesh(KG.body, paint, body);
+    else if (aero) {
+      mesh(KG.body,paint,body,0,-.03,.16,.72,.78,1.14);
+      B(paint,0,.47,.82,.70,.22,1.65);
+      B(white,0,.62,1.32,.25,.04,.76);
+      if(shape==='stealth') {
+        for(const side of [-1,1]) B(paint,side*.64,.49,.1,.60,.22,2.4).rotation.y=side*.19;
+        B(white,0,.57,1.63,1.2,.055,.12);
+      }
+      if(shape==='rocket') for(const side of [-1,1]) {
+        C(chromeMat,side*.73,.74,-.93,.35,1.45,.35).rotation.x=Math.PI/2;
+        C(white,side*.73,.74,-1.62,.30,.14,.30).rotation.x=Math.PI/2;
+        B(paint,side*.83,1.03,-1.08,.10,.75,.64).rotation.x=-.3;
+      }
+    } else if(truck) {
+      B(paint,0,.66,0,1.83,.54,2.88); B(darkMat,0,.97,1.0,1.55,.35,.95);
+      B(white,0,.97,1.57,1.38,.18,.10); B(darkMat,0,.51,1.7,1.94,.26,.23);
+      for(const side of [-1,1]) {B(paint,side*.94,.89,-.46,.28,.65,1.1); B(white,side*.76,.96,.9,.17,.15,.48);}
+    } else if(buggy) {
+      B(paint,0,.47,.66,.92,.25,1.75); B(paint,0,.61,-.85,1.12,.38,1.1);
+      for(const side of [-1,1]) {B(white,side*.65,.84,-.36,.11,.95,.11).rotation.z=side*.25; B(darkMat,side*.73,.43,.10,.09,.10,2.8);}
+      B(white,0,1.27,-.36,1.15,.10,.16);
+    } else if(bubble || beetle) {
+      E(paint,0,.57,.05,bubble?1.08:.94,bubble?.47:.41,1.55);
+      E(white,0,.68,1.04,.57,.22,.65);
+      if(bubble) {E(paint,0,.98,-.86,.72,.48,.64); E(white,0,.98,-1.35,.40,.25,.12);}
+      else for(const side of [-1,1]) for(const z of [-1.02,1.08]) E(paint,side*.98,.66,z,.43,.42,.68);
+    } else if(rally) {
+      B(paint,0,.60,.04,1.62,.46,2.95); B(white,0,.86,.82,1.45,.055,.72);
+      B(paint,0,.88,-.93,1.46,.35,.96);
+      for(const side of [-1,1]) { B(darkMat,side*.91,.68,.04,.25,.31,2.42); B(white,side*.67,.94,1.06,.30,.15,.15); }
+    } else if(roadster) {
+      E(paint,0,.55,0,1.02,.35,1.63); B(white,0,.81,.8,.23,.035,1.15);
+      for(const side of [-1,1]) E(paint,side*.77,.61,-.87,.32,.37,.68);
+      B(darkMat,0,.89,.56,.98,.11,.14).rotation.x=-.35;
     }
-    mesh(KG.wing, paint, body, 0, 1.45, -1.42);
-    mesh(box, darkMat, body, 0, 0.38, 1.66, 1.75, 0.2, 0.22);
-    mesh(box, darkMat, body, 0, 0.42, -1.64, 1.7, 0.22, 0.2);
-    // number disc on the nose
-    mesh(cyl, white, body, 0, 0.71, 1.2, 0.2, 0.02, 0.2).rotation.x = -0.12;
-    // engine
-    mesh(box, chromeMat, body, 0, 0.98, -1.05, 0.55, 0.2, 0.4);
+    for (const side of [-1, 1]) {
+      if(shape==='classic' || shape==='formula') mesh(KG.pod,paint,body,side*.86,.5,-.05,aero?.72:1,aero?.65:1,1);
+      if(shape==='classic') B(white,side*.6,.7,1.05,.26,.04,.9);
+      E(headMat,side*(truck?.66:.45),truck?.94:.60,1.62,.14,.09,.06);
+      const tl=B(tail,side*.55,.78,-1.62,.32,.10,.05); tl.userData.tail=true;
+      C(chromeMat,side*.34,.56,-1.66,.11,.42,.11).rotation.x=Math.PI/2;
+      C(darkMat,side*.34,.56,-1.88,.075,.02,.075).rotation.x=Math.PI/2;
+      if(['classic','formula','rally','stealth'].includes(shape)) B(darkMat,side*.70,1.12,-1.42,.08,.37,.38);
+    }
+    if(['classic','formula','rally','stealth'].includes(shape)) mesh(KG.wing,paint,body,0,shape==='formula'?1.34:1.31,-1.42,shape==='formula'?1.25:1,1,shape==='stealth'?1.45:1);
+    B(darkMat,0,.38,1.66,shape==='formula'?2.05:1.75,.18,.22);
+    B(darkMat,0,.42,-1.64,1.7,.20,.20);
+    if(shape==='classic') C(white,0,.71,1.2,.2,.02,.2);
+    B(chromeMat,0,.98,-1.05,.55,.20,.40);
     // driver
     const driver = new T.Group();
     driver.position.set(0, 0.62, -0.28);
@@ -950,8 +991,8 @@ function threeVisual(host, T, addons, initialQuality) {
     for (const side of [-1, 1])
       for (const z of [-1.02, 1.08]) {
         const pivot = new T.Group();
-        const sc = z < 0 ? 1.08 : 0.95;
-        pivot.position.set(side * 0.98, 0.47 * sc, z);
+        const sc = (z < 0 ? 1.08 : 0.95) * (truck ? 1.20 : buggy ? 1.16 : aero ? .88 : 1);
+        pivot.position.set(side * (truck || buggy ? 1.10 : .98), 0.47 * sc, z);
         body.add(pivot);
         const spin = new T.Group();
         pivot.add(spin);
@@ -989,6 +1030,31 @@ function threeVisual(host, T, addons, initialQuality) {
       vy: 0, bounce: 0, bounceV: 0, pitch: 0, roll: 0, prevYaw: r.yaw, steerVis: 0, flame: 0, lastSkid: [null, null],
       spinAngle: 0, flip: 0, hitKind: "", sparkT: 0, splashed: false, y: r.y, lastY: r.y, ib: 0,
     };
+  }
+
+  function kartThumbnails(entries) {
+    const oldScene = scene, oldExposure = renderer.toneMappingExposure, oldSize = renderer.getSize(new T.Vector2()), oldPR = renderer.getPixelRatio();
+    const oldShadow = renderer.shadowMap.enabled;
+    try {
+      renderer.setPixelRatio(1); renderer.setSize(320,180,false); renderer.shadowMap.enabled=false; renderer.toneMappingExposure=1.25;
+      const cam = new T.PerspectiveCamera(36,320/180,.1,50);
+      cam.position.set(5.4,3.8,7.0); cam.lookAt(0,.85,0);
+      for(const [model, canvas] of entries) {
+        const start = disposables.length;
+        scene = new T.Scene(); scene.background = new T.Color(0x142438);
+        scene.add(new T.HemisphereLight(0xe2f5ff,0x58606f,2.6));
+        const light = new T.DirectionalLight(0xfff4df,3.0); light.position.set(4,7,4); scene.add(light);
+        const rim = new T.DirectionalLight(0x7cc8ff,1.5); rim.position.set(-5,2,-4); scene.add(rim);
+        const car = makeCar({kart:model.id,color:model.color,name:model.name,y:0,yaw:0});
+        car.shield.visible=car.trap.visible=car.blob.visible=car.label.visible=false;
+        car.flames.forEach(f=>f.visible=false);
+        renderer.render(scene,cam);
+        canvas.getContext('2d').drawImage(renderer.domElement,0,0,canvas.width,canvas.height);
+        for(const d of disposables.splice(start)) d.dispose?.();
+      }
+    } finally {
+      scene=oldScene; renderer.toneMappingExposure=oldExposure; renderer.shadowMap.enabled=oldShadow; renderer.setPixelRatio(oldPR); renderer.setSize(oldSize.x,oldSize.y,false); lastSize='';
+    }
   }
 
   // ---------------- track geometry helpers
@@ -2001,7 +2067,7 @@ function threeVisual(host, T, addons, initialQuality) {
       o.body.position.y = clamp(o.bounce, -0.25, 0.25) + (r.trap > 0 ? 0.6 + Math.sin(clock * 3) * 0.15 : 0);
       // spin / flip
       if (r.spin > 0) {
-        const dur = o.hitKind === "launch" ? 1.55 : 1.15;
+        const dur = (o.hitKind === "launch" ? 1.55 : 1.15) / kartPhysics(r.kart).recovery;
         const prog = 1 - r.spin / dur;
         if (o.hitKind === "launch") {
           o.flip = prog * Math.PI * 2;
@@ -2290,6 +2356,7 @@ function threeVisual(host, T, addons, initialQuality) {
     build,
     render,
     setQuality,
+    kartThumbnails,
   };
 }
 

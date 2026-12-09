@@ -1489,3 +1489,128 @@ select:focus {
     display: none;
   }
 }
+
+/* v0.7 — orientation-aware stage, aligned garage/lobby controls. */
+html { background:#080e18; display:grid; place-items:center; touch-action:auto; }
+body { position:relative; margin:auto; overflow:hidden; container-type:inline-size; }
+body[data-orientation="portrait"] { width:min(100vw, 66.67dvh); height:100dvh; }
+body[data-orientation="landscape"] { width:min(100vw, 177.78dvh); height:min(100dvh, 56.25vw); }
+#brand { top:10px; left:14px; right:14px; z-index:3; gap:8px; }
+#brand .logo {font-size:28px; white-space:nowrap;}
+#brand .tag {font-size:10px; letter-spacing:1px;}
+.orientation-btn { pointer-events:auto; margin-left:auto; flex:none; background:#142337e8; border:1px solid #ffffff40; border-radius:8px; font-size:12px; font-weight:800; padding:8px 10px; min-height:36px; }
+body.racing #brand {display:none;}
+.menu { inset:54px 10px 10px; gap:14px; align-items:center; justify-content:center; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
+.menu-main { width:min(520px,100%); padding:16px; flex:none; display:block; }
+.menu-main > h1 {font-size:44px; line-height:.9; margin:4px 0 8px;}
+.menu-main > p {font-size:12px; margin:8px 0;}
+.menu-main .eyebrow {margin-bottom:6px;}
+.mm-fields,.mm-actions {min-width:0;}
+.field-row {display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); align-items:end; gap:8px; margin:0 0 9px;}
+.field-row label {display:flex; flex-direction:column; gap:4px; font-size:11px; line-height:16px; min-width:0;}
+.menu-main input,.menu-main select {height:39px; margin:0; padding:0 9px; border-radius:8px; font-size:13px; line-height:normal; }
+.menu-main select {appearance:none; padding-right:24px; background:#091625d9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23b8ccdf' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 8px center;}
+.selector-row {display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 8px;}
+.selector-row .map-btn {min-width:0; width:100%; height:63px; margin:0; padding:5px 6px; gap:6px; border-radius:8px;}
+.selector-row .map-btn canvas {width:55px; height:43px; object-fit:contain; border-radius:5px; background:#142438; flex:none;}
+.selector-row .map-btn span {min-width:0; flex:1;}
+.selector-row .map-btn b {font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.selector-row .map-btn small {font-size:10px;}
+.selector-row .map-btn i {font-size:15px;}
+.mm-actions .primary,.mm-actions .secondary {height:42px; padding:0 12px; margin:0; border-radius:8px; font-size:13px;}
+.mm-actions .join {margin:10px 0 8px;}
+.mm-actions .join input {height:39px; margin:0;}
+.online-btns {display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+#notice {min-height:16px; margin-top:7px;}
+body[data-orientation="portrait"] .menu {flex-direction:column; justify-content:safe center;}
+body[data-orientation="portrait"] .menu-maps,body[data-orientation="portrait"] #brand .tag {display:none;}
+body[data-orientation="portrait"] .menu-main {max-width:460px;}
+body[data-orientation="portrait"] .menu-main > h1 br {display:none;}
+body[data-orientation="portrait"] .menu-main > p {display:none;}
+body[data-orientation="landscape"] .menu {flex-direction:row; align-items:center;}
+body[data-orientation="landscape"] .menu-maps {display:none;}
+body[data-orientation="landscape"] .menu-main {width:min(800px,100%); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:16px; align-items:center;}
+body[data-orientation="landscape"] .menu-main > .eyebrow,body[data-orientation="landscape"] .menu-main > h1,body[data-orientation="landscape"] .menu-main > p {display:none;}
+body[data-orientation="landscape"] .mm-fields {grid-column:1;}
+body[data-orientation="landscape"] .mm-actions {grid-column:2;}
+#kartPicker {position:absolute; inset:0; z-index:36; display:grid; place-items:center; padding:10px; background:#050b16da;}
+#kartPicker .picker-box,#mapPicker .picker-box {touch-action:pan-y; overscroll-behavior:contain;}
+.garage-box {width:min(850px,100%); padding:14px; border-radius:14px;}
+.garage-box .picker-head {margin-bottom:12px;}
+.garage-box .picker-head small,.garage-box .picker-head b {display:block;}
+.garage-selected {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:13px;align-items:center;background:#0b1728;border:1px solid #ffffff1b;border-radius:10px;padding:10px;margin-bottom:10px;}
+.garage-selected canvas {display:block; width:100%;border-radius:8px;}
+.garage-selected h2 {margin:2px 0;font-size:23px;line-height:1.15;}
+.garage-selected p {margin:4px 0 7px;font-size:11px;line-height:1.4;}
+#garageType {color:var(--lime);font-size:10px;font-weight:800;}
+#garageStats {display:grid;gap:4px;}
+.stat-row {display:grid;grid-template-columns:67px minmax(0,1fr) 15px;gap:5px;align-items:center;font-size:10px;color:#c6d5e3;}
+.stat-row b {text-align:right;color:#fff;font-variant-numeric:tabular-nums;}
+.stat-track {height:6px;border-radius:3px;background:#ffffff18;overflow:hidden;}
+.stat-track i {display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#3da9ff,#c9ff62);}
+#kartGrid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;}
+.kart-card {touch-action:pan-y;min-width:0;text-align:left;background:#18283d;border:1px solid #ffffff24;border-radius:8px;padding:4px;display:flex;flex-direction:column;gap:3px;}
+.kart-card.selected {border-color:var(--lime);box-shadow:inset 0 0 0 1px var(--lime);background:#263c36;}
+.kart-card canvas {width:100%;height:auto;display:block;border-radius:5px;}
+.kart-card span {display:flex;flex-direction:column;padding:2px 4px;min-width:0;}
+.kart-card b {font-size:12px;white-space:nowrap;}
+.kart-card small {font-size:10px;color:#b4c7d9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#kartApply {height:42px;margin-top:10px;padding:0 12px;}
+body[data-orientation="portrait"] #kartGrid {grid-template-columns:repeat(3,minmax(0,1fr));}
+body[data-orientation="portrait"] .garage-selected {grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:8px;}
+body[data-orientation="portrait"] .garage-box {padding:10px;}
+/* HUD is constrained by the game stage, not the browser window. */
+body[data-orientation="portrait"] .standings {top:12px;left:10px;width:100px;}
+body[data-orientation="portrait"] .rankline strong {font-size:48px;}
+body[data-orientation="portrait"] .rankline span {font-size:16px;}
+body[data-orientation="portrait"] .rankline small {font-size:8px;letter-spacing:0;}
+body[data-orientation="portrait"] .standing {font-size:9px;padding:3px 4px;gap:3px;}
+body[data-orientation="portrait"] .standing em {display:none;}
+body[data-orientation="portrait"] .race-top {top:12px;}
+body[data-orientation="portrait"] .race-top b {font-size:35px;}
+body[data-orientation="portrait"] .race-top div span {font-size:15px;}
+body[data-orientation="portrait"] .race-top > strong {font-size:16px;}
+body[data-orientation="portrait"] .race-top > span {font-size:9px;letter-spacing:0;}
+body[data-orientation="portrait"] .right-tools {top:10px;right:8px;gap:3px;display:grid;grid-template-columns:repeat(2,30px);}
+body[data-orientation="portrait"] .right-tools button {width:30px;height:30px;font-size:18px;}
+body[data-orientation="portrait"] .mini {right:8px;top:84px;padding:3px;}
+body[data-orientation="portrait"] .mini canvas {width:90px;height:68px;}
+#touch {height:46%;}
+#stick {width:47%;}
+@media (pointer:coarse) {
+  .bottom-hud .speed {position:relative;right:auto;top:auto;}
+  .bottom-hud {top:auto;bottom:145px;left:10px;right:10px;}
+  #touch .touch-left {gap:5px;padding:0 0 15px 9px;}
+  #touch .touch-left button,#touch .touch-left button.item {width:clamp(43px,15cqw,70px);height:clamp(43px,15cqw,70px);min-width:0;font-size:11px;}
+  #stick .stick-base,#stick.active .stick-base {width:clamp(84px,29cqw,140px);height:clamp(84px,29cqw,140px);right:13px;bottom:15px;}
+  body[data-orientation="portrait"] .speedring {width:70px;height:70px;}
+  body[data-orientation="portrait"] .bottom-hud {bottom:125px;}
+}
+@container (max-width:420px) {
+  .selector-row .map-btn canvas {width:43px;height:38px;}
+  .menu-main {padding:12px;}
+  .selector-row .map-btn b {font-size:11px;}
+  .garage-selected .stat-row {grid-template-columns:60px 1fr 12px;gap:3px;}
+  .garage-selected h2 {font-size:20px;}
+  .garage-selected p {font-size:10px;}
+  .garage-selected {padding:7px;}
+}
+@media (max-width:559px) and (orientation:portrait) {
+  body[data-orientation="landscape"] .menu {inset:46px 5px 5px;align-items:safe start;}
+  body[data-orientation="landscape"] .menu-main {display:block;padding:9px;}
+  body[data-orientation="landscape"] #kartGrid {grid-template-columns:repeat(3,minmax(0,1fr));}
+  body[data-orientation="landscape"] .garage-selected {grid-template-columns:1fr 1fr;}
+}
+/* Stage-relative panels and usable vertical scrolling on touchscreens. */
+body { touch-action:auto; }
+#world,#hud { touch-action:none; }
+.menu button,.menu input,.menu select,.picker-box button {touch-action:pan-y;}
+.panel {width:min(460px,calc(100% - 20px));max-height:calc(100% - 66px);padding:18px;}
+#kartPicker,#mapPicker {grid-template-rows:minmax(0,1fr);}
+#kartPicker .picker-box,#mapPicker .picker-box {max-height:100%;min-height:0;}
+#installTip {max-width:calc(100% - 16px);}
+body[data-orientation="portrait"] .menu-main > h1 {font-size:clamp(27px,8.6cqw,44px);letter-spacing:-1.5px;}
+body[data-orientation="portrait"] .selector-row .map-btn small {letter-spacing:.3px;}
+body[data-orientation="portrait"] #banner {font-size:clamp(26px,9cqw,52px);}
+body[data-orientation="portrait"] #warn {font-size:15px;}
+body[data-orientation="portrait"] #feed {display:none;}

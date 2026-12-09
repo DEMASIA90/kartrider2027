@@ -1,3 +1,4 @@
+import { safeKart } from "./public/karts.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,7 +27,7 @@ function state(r) {
     count: r.count,
     laps: r.laps,
     difficulty: r.difficulty,
-    players: [...r.players.values()].map(({ id, name, online }) => ({ id, name, online })),
+    players: [...r.players.values()].map(({ id, name, kart, online }) => ({ id, name, kart, online })),
     running: !!r.game,
   };
 }
@@ -122,7 +123,7 @@ const server = http.createServer(async (req, res) => {
           r = rooms.get(String(b.room || "").toUpperCase());
           if (!r || r.game || r.players.size >= r.count) return json(res, { error: "입장 가능한 방이 없습니다." }, 409);
         }
-        const p = { id: token().slice(0, 12), key: token(), name: safeName(b.name), online: false, seen: Date.now(), stream: null };
+        const p = { id: token().slice(0, 12), key: token(), name: safeName(b.name), kart: safeKart(b.kart), online: false, seen: Date.now(), stream: null };
         r.players.set(p.id, p);
         if (!r.host) r.host = p.id;
         lobby(r);
@@ -136,7 +137,7 @@ const server = http.createServer(async (req, res) => {
         if (r.host !== p.id || r.game) return json(res, { error: "방장만 시작할 수 있습니다." }, 409);
         r.game = createRace(
           r.map,
-          [...r.players.values()].map(({ id, name }) => ({ id, name })),
+          [...r.players.values()].map(({ id, name, kart }) => ({ id, name, kart })),
           r.count,
           r.laps,
           r.difficulty,

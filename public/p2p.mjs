@@ -1,3 +1,4 @@
+import { safeKart } from "./karts.mjs";
 // TURBO KART — serverless online play.
 // The host's browser runs the race (same code as solo) and talks to every guest over WebRTC DataChannels.
 // Firebase Realtime Database is only used as a tiny "signaling" mailbox (room code, offer/answer),
@@ -153,10 +154,11 @@ export function decodeSnap(m, base) {
 
 // ------------------------------------------------------------ HOST
 export class P2PHost {
-  constructor({ db, ice, name, cfg, on }) {
+  constructor({ db, ice, name, kart, cfg, on }) {
     this.db = db;
     this.ice = ice;
     this.name = name;
+    this.kart = safeKart(kart);
     this.cfg = cfg; // { map, laps, count, difficulty }
     this.on = on; // { lobby(list), input(gid, input), left(gid), status(msg) }
     this.id = "h-" + makeId();
@@ -209,7 +211,7 @@ export class P2PHost {
     return [...this.peers.values()].filter((p) => p.open);
   }
   players() {
-    return [{ id: this.id, name: this.name, online: true }, ...[...this.peers.values()].map((p) => ({ id: p.id, name: p.name, online: p.open }))];
+    return [{ id: this.id, name: this.name, kart: this.kart, online: true }, ...[...this.peers.values()].map((p) => ({ id: p.id, name: p.name, kart: p.kart, online: p.open }))];
   }
   emitLobby() {
     const list = this.players();
@@ -230,12 +232,12 @@ export class P2PHost {
         this.db.del(`rooms/${this.code}/joins/${gid}`);
         continue;
       }
-      this.connect(gid, String(j.name || "GUEST").slice(0, 16));
+      this.connect(gid, String(j.name || "GUEST").slice(0, 16), safeKart(j.kart));
     }
   }
-  async connect(gid, name) {
+  async connect(gid, name, kart) {
     const pc = new RTCPeerConnection({ iceServers: this.ice });
-    const p = { id: gid, name, pc, open: false, rel: pc.createDataChannel("rel", { ordered: true }), fast: pc.createDataChannel("fast", { ordered: false, maxRetransmits: 0 }) };
+    const p = { id: gid, name, kart, pc, open: false, rel: pc.createDataChannel("rel", { ordered: true }), fast: pc.createDataChannel("fast", { ordered: false, maxRetransmits: 0 }) };
     this.peers.set(gid, p);
     this.on.status?.(`${name} 연결 중…`);
     const onMsg = (e) => {
@@ -302,7 +304,7 @@ export class P2PHost {
     this.emitLobby();
   }
   humans() {
-    return [{ id: this.id, name: this.name }, ...this.connected().map((p) => ({ id: p.id, name: p.name }))];
+    return [{ id: this.id, name: this.name, kart: this.kart }, ...this.connected().map((p) => ({ id: p.id, name: p.name, kart: p.kart }))];
   }
   start(snap) {
     this.state = "racing";
@@ -345,10 +347,11 @@ export class P2PHost {
 
 // ------------------------------------------------------------ GUEST
 export class P2PGuest {
-  constructor({ db, ice, name, on }) {
+  constructor({ db, ice, name, kart, on }) {
     this.db = db;
     this.ice = ice;
     this.name = name;
+    this.kart = safeKart(kart);
     this.on = on; // { lobby(list, cfg, hostId), start(snap), snap(snap), events(list), bye(msg), status(msg) }
     this.id = "g-" + makeId();
     this.base = null;
@@ -361,7 +364,7 @@ export class P2PGuest {
   }
   async join(code) {
     this.code = code;
-    const knock = await this.db.put(`rooms/${code}/joins/${this.id}`, { name: this.name, t: { ".sv": "timestamp" } });
+    const knock = await this.db.put(`rooms/${code}/joins/${this.id}`, { name: this.name, kart: this.kart, t: { ".sv": "timestamp" } });
     const T = typeof knock?.t === "number" ? knock.t : ((await this.db.get(`rooms/${code}/joins/${this.id}`))?.t ?? Date.now());
     const info = await this.db.get(`rooms/${code}/info`);
     const bad = !info || T - (info.alive || info.created || 0) > ALIVE_MS ? "방을 찾을 수 없습니다. 방 번호를 확인하세요." : info.state !== "lobby" ? "이미 레이스가 시작된 방입니다." : info.n >= info.count ? "방이 가득 찼습니다." : "";

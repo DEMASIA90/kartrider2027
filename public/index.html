@@ -42,13 +42,12 @@
     </div>
     <div id="boot">TURBO KART <small>게임 엔진 로딩 중…</small></div>
     <header id="brand">
-      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.6</span
-      ><span id="engine" class="engine">ENGINE</span>
+      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.7</span><button id="orientation" class="orientation-btn" type="button" aria-label="화면 모드 전환">세로 모드 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
         <div class="eyebrow">01 / THE STARTING GRID</div>
-        <h1>READY<br />TO <em>RACE.</em></h1>
+        <h1>READY <br />TO <em>RACE.</em></h1>
         <p>코너는 드리프트로, 역전은 아이템으로.<br />8인 아케이드 카트 레이싱 · 아이템전</p>
         <div class="mm-fields">
         <div class="field-row">
@@ -85,7 +84,7 @@
             </select></label
           >
         </div>
-        <button id="mapBtn" class="map-btn"><canvas width="110" height="76"></canvas><span><small>맵 선택</small><b></b></span><i>▸</i></button>
+        <div class="selector-row"><button id="kartBtn" class="map-btn"><canvas id="selectedKartThumb" width="320" height="180"></canvas><span><small>카트 선택</small><b id="selectedKartName">스프린트</b></span><i>▸</i></button><button id="mapBtn" class="map-btn"><canvas width="110" height="76"></canvas><span><small>맵 선택</small><b></b></span><i>▸</i></button></div>
         </div>
         <div class="mm-actions">
         <button id="solo" class="primary">AI 레이스 시작 <span>▶</span></button>
@@ -128,7 +127,7 @@
         <strong id="timer">00:00.00</strong>
       </div>
       <div class="right-tools">
-        <button id="resetKart" title="트랙 복귀 (R)">↻</button><button id="sound" title="사운드">♫</button
+        <button id="raceOrientation" title="가로·세로 화면 전환" aria-label="화면 모드 전환">↔</button><button id="resetKart" title="트랙 복귀 (R)">↻</button><button id="sound" title="사운드">♫</button
         ><button id="exit" title="나가기">×</button>
       </div>
       <div class="mini">
@@ -172,6 +171,14 @@
       <div id="resultList"></div>
       <button id="retry" class="primary">메뉴로 돌아가기</button>
     </section>
+    <div id="kartPicker" class="hidden" role="dialog" aria-modal="true" aria-label="카트 선택">
+      <div class="picker-box garage-box">
+        <div class="picker-head"><div><small class="eyebrow">GARAGE / 10 KARTS</small><b>카트 선택</b></div><button id="kartClose" aria-label="닫기">✕</button></div>
+        <div class="garage-selected"><canvas id="garagePreview" width="320" height="180"></canvas><div><small id="garageType"></small><h2 id="garageName"></h2><p id="garageDesc"></p><div id="garageStats"></div></div></div>
+        <div id="kartGrid"></div>
+        <button id="kartApply" class="primary">이 카트 선택 <span>✓</span></button>
+      </div>
+    </div>
     <div id="mapPicker" class="hidden">
       <div class="picker-box">
         <div class="picker-head"><b>맵 선택</b><button id="mapClose">✕</button></div>

@@ -166,3 +166,32 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   assert.ok(avg(err) < 3, "own kart prediction stays close to host: " + avg(err));
   console.log(`Guest netcode smoothing: PASS (jerk ${avg(jerk).toFixed(3)}, own-kart error ${avg(err).toFixed(2)} units)`);
 }
+
+// v0.7: catalog, actual physics and network model identity.
+const {KARTS, kartPhysics, safeKart} = await import('./public/karts.mjs');
+assert.equal(KARTS.length,10);
+assert.equal(new Set(KARTS.map(k=>k.shape)).size,10);
+assert.ok(KARTS.every(k=>k.stats.reduce((a,b)=>a+b,0)===30));
+assert.equal(safeKart('invalid'),'standard');
+for(const k of KARTS){
+ const g=createRace('village',[{id:'h',name:'Test',kart:k.id}],1,1,'normal',1);
+ assert.equal(g.racers[0].kart,k.id);
+ const snap=snapshot(g);assert.equal(decodeSnap(encodeSnap(snap),snap).racers[0].kart,k.id);
+}
+function acceleration(id){
+ const g=createRace('village',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
+ setInput(g,'h',{gas:1});for(let i=0;i<30;i++)step(g,1/60);return g.racers[0].speed;
+}
+assert.ok(acceleration('spark')>acceleration('titan'));
+function charge(id){
+ const g=createRace('village',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
+ g.racers[0].speed=20;setInput(g,'h',{gas:1,steer:.5,drift:true});step(g,1/60);return g.racers[0].charge;
+}
+assert.ok(charge('nova')>charge('titan'));
+function trap(id){
+ const g=createRace('village',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
+ const r=g.racers[0];g.hazards.push({id:99,type:'waterbomb',owner:'other',x:r.x,y:r.y,z:r.z,ttl:0,age:1});step(g,1/60);return r.trap;
+}
+assert.ok(trap('bubble')>0 && trap('bubble')<trap('gecko'));
+assert.ok(kartPhysics('titan').mass>kartPhysics('spark').mass);
+console.log('v0.7 catalog, model snapshot, acceleration, drift charge, recovery and mass: PASS');

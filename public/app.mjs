@@ -1,3 +1,4 @@
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs";
 import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs";
 import { createVisual, drawMap, hex, setBoxLocations } from "./visual.mjs";
 import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs";
@@ -6,6 +7,7 @@ import { FIREBASE, ICE_SERVERS } from "./firebase-config.js";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
+let selectedKart = "standard", draftKart = "standard";
 let selected = "village",
   visual,
   local,
@@ -179,9 +181,53 @@ function readInput() {
 }
 
 // ------------------------------------------------------------------ menu
+// Layout choice is local to each client; never affects race simulation.
+const pref = { get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}} };
+selectedKart = safeKart(pref.get('tk-kart'));
+let screenMode = pref.get('tk-orientation') === 'landscape' ? 'landscape' : 'portrait';
+function applyOrientation() {
+  document.body.dataset.orientation=screenMode;
+  $('orientation').textContent=screenMode==='portrait'?'세로 모드 ↔':'가로 모드 ↕';
+  $('raceOrientation').textContent=screenMode==='portrait'?'↔':'↕';
+  $('raceOrientation').title=screenMode==='portrait'?'가로 화면 전환':'세로 화면 전환';
+}
+function toggleOrientation() { screenMode=screenMode==='portrait'?'landscape':'portrait'; pref.set('tk-orientation',screenMode); applyOrientation(); }
+$('orientation').onclick=toggleOrientation; $('raceOrientation').onclick=toggleOrientation; applyOrientation();
+const kartCanvases = new Map();
+function fallbackThumb(k,canvas) {
+  const c=canvas.getContext('2d'); c.fillStyle='#142438';c.fillRect(0,0,320,180);
+  c.save(); c.translate(160,90); c.rotate(-.37); c.fillStyle='#080f1b';
+  for(const x of [-56,56])for(const y of [-45,45]){c.beginPath();c.roundRect(x-16,y-21,32,42,10);c.fill();}
+  c.fillStyle=hex(k.color); c.beginPath();c.roundRect(-43,-76,86,152,['bubble','beetle','roadster'].includes(k.shape)?40:10);c.fill();
+  c.fillStyle=hex(k.accent);c.fillRect(-7,-70,14,120);c.fillStyle='#17243b';c.beginPath();c.arc(0,10,24,0,Math.PI*2);c.fill(); c.restore();
+}
+for(const k of KARTS){
+  const b=document.createElement('button');b.className='kart-card';b.type='button';b.dataset.kart=k.id;
+  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;fallbackThumb(k,canvas);kartCanvases.set(k.id,canvas);
+  const text=document.createElement('span');text.innerHTML=`<b>${k.name}</b><small>${k.type}</small>`;b.append(canvas,text);b.onclick=()=>renderGarage(k.id);$('kartGrid').append(b);
+}
+function copyThumb(id,to){const from=kartCanvases.get(id);to.getContext('2d').drawImage(from,0,0,to.width,to.height);}
+function refreshSelected(){const k=getKart(selectedKart);$('selectedKartName').textContent=k.name+' · '+k.type;copyThumb(k.id,$('selectedKartThumb'));}
+function renderGarage(id){
+  const k=getKart(id);draftKart=k.id;copyThumb(k.id,$('garagePreview'));
+  $('garageType').textContent=k.type+' / STAT 30';$('garageName').textContent=k.name;$('garageDesc').textContent=k.desc;
+  $('garageStats').replaceChildren(...STAT_LABELS.map((label,i)=>{const row=document.createElement('div');row.className='stat-row';row.innerHTML=`<span>${label}</span><div class="stat-track"><i style="width:${k.stats[i]*10}%"></i></div><b>${k.stats[i]}</b>`;return row;}));
+  document.querySelectorAll('.kart-card').forEach(b=>{const sel=b.dataset.kart===id;b.classList.toggle('selected',sel);b.setAttribute('aria-pressed',String(sel));});
+}
+let thumbsReady=false;
+$('kartBtn').onclick=()=>{
+  if(!thumbsReady&&visual?.kartThumbnails){try{visual.kartThumbnails(KARTS.map(k=>[k,kartCanvases.get(k.id)]));thumbsReady=true;refreshSelected();}catch(e){console.warn('Garage thumbnails:',e);}}
+  renderGarage(selectedKart);show('kartPicker',true);
+};
+$('kartClose').onclick=()=>show('kartPicker',false);
+$('kartPicker').onclick=e=>{if(e.target===$('kartPicker'))show('kartPicker',false);};
+$('kartApply').onclick=()=>{selectedKart=draftKart;pref.set('tk-kart',selectedKart);refreshSelected();show('kartPicker',false);if(visual)menuMap(selected);};
+refreshSelected();
+
 function configure() {
   return {
     name: $("name").value.trim() || "RACER",
+    kart: selectedKart,
     map: selected,
     count: +$("count").value,
     laps: +$("laps").value,
@@ -200,7 +246,7 @@ function menuMap(id) {
   const m = MAPS.find((x) => x.id === id);
   $("mapBtn").querySelector("b").textContent = `${m.name} · ${m.level}`;
   drawMap($("mapBtn").querySelector("canvas"), makeTrack(id), [], "", true);
-  preview = createRace(id, [{ id: "local", name: $("name").value || "RACER" }], 1, 3);
+  preview = createRace(id, [{ id: "local", name: $("name").value || "RACER", kart: selectedKart }], 1, 3);
   setMap(id, preview);
 }
 // map cards: side panel (PC) + pop-up picker (phone)
@@ -230,9 +276,9 @@ $("difficulty").value = "normal";
 $("quality").value = new URLSearchParams(location.search).get("q") || "low";
 $("quality").onchange = () => {
   visual?.setQuality?.($("quality").value);
-  if (visual) $("engine").textContent = engineLabel();
+
 };
-const engineLabel = () => (visual.kind === "3D" ? `THREE.JS / 3D · ${$("quality").value.toUpperCase()}` : "COMPAT / 2D");
+
 
 function view(next) {
   if (next !== "race" && engineGain) engineGain.gain.value = 0;
@@ -277,7 +323,7 @@ $("slot0").onclick = () => activate("use");
 $("slot1").onclick = () => activate("use2");
 $("solo").onclick = () => {
   const c = configure();
-  local = createRace(c.map, [{ id: "local", name: c.name }], c.count, c.laps, c.difficulty);
+  local = createRace(c.map, [{ id: "local", name: c.name, kart: c.kart }], c.count, c.laps, c.difficulty);
   begin(snapshot(local), "local", "solo", local);
 };
 
@@ -307,7 +353,7 @@ function lobby(s) {
     const dot = document.createElement("i");
     dot.style.background = p ? (p.online ? "#dbff50" : "#ffb02e") : "#6e8297";
     const name = document.createElement("span");
-    name.textContent = p ? p.name + (p.id === myId ? " (나)" : "") : "AI 자동 충원";
+    name.textContent = p ? p.name + (p.id === myId ? " (나)" : "") + " · " + getKart(p.kart).name : "AI 자동 충원";
     const info = document.createElement("span");
     info.textContent = p?.id === s.host ? "HOST" : p ? (p.online ? "READY" : "연결 중…") : "BOT";
     row.append(dot, name, info);
@@ -350,6 +396,7 @@ async function connect(kind) {
         db,
         ice: iceServers,
         name: c.name,
+        kart: c.kart,
         cfg: { map: c.map, laps: c.laps, count: c.count, difficulty: c.difficulty },
         on: {
           lobby: (players) => p2p === host && mode === "lobby" && lobby({ code: host.code, host: host.id, ...host.cfg, players, running: false }),
@@ -374,6 +421,7 @@ async function connect(kind) {
         db,
         ice: iceServers,
         name: c.name,
+        kart: c.kart,
         on: {
           lobby: (players, cfg, hostId) => {
             if (p2p !== guest) return;
@@ -526,6 +574,7 @@ for (const [id, v] of [["confirmYes", true], ["confirmNo", false]])
 const confirmOpen = () => !$("confirm").classList.contains("hidden");
 // in-app "back": race → (ask) leave · lobby/results → menu · menu → (ask) quit
 async function goBack() {
+  if (!$("kartPicker").classList.contains("hidden")) return show("kartPicker", false);
   if (!$("mapPicker").classList.contains("hidden")) return show("mapPicker", false);
   if (confirmOpen()) {
     $("confirmNo").click();
@@ -971,7 +1020,7 @@ if (new URLSearchParams(location.search).has("debug"))
   };
 try {
   visual = await createVisual($("world"), $("quality").value);
-  $("engine").textContent = engineLabel();
+
   show("fallback", visual.kind !== "3D");
   menuMap(selected);
   $("boot").remove();
