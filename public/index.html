@@ -5,20 +5,20 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
     <title>TURBO KART · Arcade Racing</title>
     <script>
-      // KakaoTalk / in-app browsers → reopen in the real browser (Chrome, Safari …)
-      (function () {
-        var ua = navigator.userAgent, url = location.href;
-        if (/KAKAOTALK/i.test(ua)) {
-          location.replace("kakaotalk://web/openExternal?url=" + encodeURIComponent(url));
-        } else if (/ Line\//i.test(ua) && !/openExternalBrowser=1/.test(url)) {
-          location.replace(url + (url.indexOf("?") < 0 ? "?" : "&") + "openExternalBrowser=1");
-        } else if (/Android/i.test(ua) && /(Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|everytimeApp|BAND\/)/i.test(ua)) {
-          location.replace("intent://" + url.replace(/^https?:\/\//i, "") + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end");
-        }
-        window.__inApp = /KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|everytimeApp|BAND\/| Line\//i.test(ua);
-      })();
+      // Do not force external-app redirects on startup: some mobile browsers block them.
+      window.__inApp = /KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|everytimeApp|BAND\/| Line\//i.test(navigator.userAgent);
     </script>
-    <link rel="manifest" href="./manifest.webmanifest" />
+    <style>
+      /* Critical portrait layout: applied before any stylesheet/module loads. */
+      html { width:100%;height:100%;margin:0;display:grid;place-items:center;background:#080e18;overflow:hidden; }
+      body[data-orientation="portrait"] { position:relative;margin:auto;width:min(100vw,66.67vh);height:100vh;width:min(100vw,66.67dvh);height:100dvh;overflow:hidden; }
+      #boot { position:absolute;inset:0;z-index:30;display:grid;place-content:center;text-align:center;background:#101723;color:#fff;font:bold clamp(26px,8vw,48px) Arial,sans-serif;letter-spacing:-1px; }
+      #boot small { display:block;font:400 14px Arial,sans-serif;margin:12px 16px;letter-spacing:0; }
+      #bootRetry { margin:12px auto;padding:12px 18px;font:700 14px Arial,sans-serif;border:1px solid #ffffff66;border-radius:8px;background:#26364c;color:#fff;cursor:pointer; }
+      #bootRetry[hidden] { display:none; }
+      #boot:not([hidden]) ~ #brand { visibility:hidden; }
+    </style>
+    <link rel="manifest" href="./manifest.webmanifest?v=0.8.0" />
     <meta name="theme-color" content="#101723" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,12 +26,13 @@
     <meta name="apple-mobile-web-app-title" content="TURBO KART" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" href="./icons/icon-192.png" />
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./style.css?v=0.8.0" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&amp;family=Noto+Sans+KR:wght@400;600;800&amp;display=swap" media="print" onload="this.media='all'" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
     </script>
   </head>
-  <body>
+  <body data-orientation="portrait">
     <div id="world"></div>
     <div id="vignette"></div>
     <div id="fxlayer">
@@ -40,9 +41,9 @@
       <div id="inkfx"><i></i><i></i><i></i><i></i><i></i></div>
       <div id="flash"></div>
     </div>
-    <div id="boot">TURBO KART <small>게임 엔진 로딩 중…</small></div>
+    <div id="boot" role="status" aria-live="polite">TURBO KART <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
     <header id="brand">
-      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.7</span><button id="orientation" class="orientation-btn" type="button" aria-label="화면 모드 전환">세로 모드 ↔</button>
+      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.8</span><button id="orientation" class="orientation-btn" type="button" aria-label="화면 모드 전환">세로 모드 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
@@ -193,6 +194,45 @@
       </div>
     </div>
     <div id="fallback" class="hidden">3D 모듈 또는 WebGL 사용 불가 · 2D 호환 모드</div>
-    <script type="module" src="./app.mjs"></script>
+    <script>
+      // Independent bootstrap: remains available even when an ES module fails to import.
+      (function () {
+        var workerURL = new URL("./sw.js", location.href);
+        var status = document.getElementById("bootStatus"), retry = document.getElementById("bootRetry");
+        var params = new URLSearchParams(location.search);
+        function recover(clear) {
+          if (retry.disabled) return;
+          retry.disabled = true; status.textContent = "최신 버전으로 다시 연결 중…";
+          var tasks = [];
+          if (clear && navigator.serviceWorker) tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+            return Promise.all(regs.filter(function (r) { return r.scope === new URL("./", location.href).href; }).map(function (r) { return r.unregister(); }));
+          }));
+          if (clear && window.caches) tasks.push(caches.keys().then(function (keys) {
+            return Promise.all(keys.filter(function (k) { return k.indexOf("turbo-kart-") === 0; }).map(function (k) { return caches.delete(k); }));
+          }));
+          function reload() { var url = new URL(location.href); url.searchParams.set("tk-retry", Date.now().toString()); location.replace(url.href); }
+          Promise.race([Promise.all(tasks).catch(function () {}), new Promise(function (resolve) { setTimeout(resolve, 2500); })]).then(reload);
+        }
+        retry.onclick = function () { recover(true); };
+        window.tkBootFailure = function (error) {
+          if (!document.getElementById("boot")) return;
+          console.error("TURBO KART startup:", error);
+          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.8)";
+          retry.hidden = false;
+          // One automatic retry, never an endless refresh loop. Do not erase offline assets automatically.
+          if (navigator.onLine !== false && !params.has("tk-retry")) recover(false);
+        };
+        window.tkBootReady = function () {
+          if (params.has("tk-retry")) { var url = new URL(location.href); url.searchParams.delete("tk-retry"); history.replaceState(null, "", url.href); }
+        };
+        setTimeout(function () { if (document.getElementById("boot")) { status.textContent = "로딩이 지연되고 있습니다. 계속 기다리거나 다시 시작할 수 있습니다."; retry.hidden = false; } }, 20000);
+        if (navigator.serviceWorker && location.protocol !== "file:") {
+          navigator.serviceWorker.register(workerURL.href, { updateViaCache: "none" }).then(function (r) { return r.update(); }).catch(function (e) { console.warn("SW update:", e); });
+        }
+      })();
+    </script>
+    <script type="module">
+      import("./app.mjs?v=0.8.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
+    </script>
   </body>
 </html>

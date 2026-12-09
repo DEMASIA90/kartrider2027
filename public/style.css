@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&family=Noto+Sans+KR:wght@400;600;800&display=swap");
 :root {
   --lime: #e7ff4e;
   --ink: #101723;
@@ -1493,8 +1492,8 @@ select:focus {
 /* v0.7 — orientation-aware stage, aligned garage/lobby controls. */
 html { background:#080e18; display:grid; place-items:center; touch-action:auto; }
 body { position:relative; margin:auto; overflow:hidden; container-type:inline-size; }
-body[data-orientation="portrait"] { width:min(100vw, 66.67dvh); height:100dvh; }
-body[data-orientation="landscape"] { width:min(100vw, 177.78dvh); height:min(100dvh, 56.25vw); }
+body[data-orientation="portrait"] { width:min(100vw, 66.67vh); height:100vh; width:min(100vw, 66.67dvh); height:100dvh; }
+body[data-orientation="landscape"] { width:min(100vw, 177.78vh); height:min(100vh, 56.25vw); width:min(100vw, 177.78dvh); height:min(100dvh, 56.25vw); }
 #brand { top:10px; left:14px; right:14px; z-index:3; gap:8px; }
 #brand .logo {font-size:28px; white-space:nowrap;}
 #brand .tag {font-size:10px; letter-spacing:1px;}

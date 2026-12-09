@@ -186,3 +186,13 @@ test.mjs               규칙·AI·아이템·점프·P2P 스냅샷 인코딩 �
 ## 개발용
 `?debug` 를 붙여 열면 콘솔에서 `tk.local`(경기 상태)에 접근할 수 있습니다.
 `?rtdb=<주소>&ice=none` 으로 Firebase 주소/ICE 설정을 일시적으로 바꿀 수 있습니다(테스트용).
+
+## v0.8 — Portrait startup / Firebase cache hotfix
+
+- 모든 새 탭/새로고침은 HTML 첫 렌더부터 세로 게임 화면. 가로 선택은 현재 실행에만 적용됩니다. 실제 스마트폰 OS 회전은 브라우저 권한에 따릅니다.
+- Firebase Hosting: `/`, HTML, JS/MJS, CSS, manifest에 no-store. 게임 모듈 전체는 `?v=0.8.0` 버전 키 사용.
+- 서비스 워커: 조기 등록 및 updateViaCache none, 이전 TURBO KART 캐시만 정리, 오프라인은 정확한 버전의 파일만 사용. JS 요청에 HTML을 반환하지 않습니다.
+- 시작 실패 시 1회 자동 재시도, 지연 시 '캐시 정리 후 다시 시작' 버튼. 차량 선택 등 localStorage는 보존합니다.
+- 구형 모바일 Canvas roundRect 대체 구현, 인앱 브라우저 강제 이동 제거.
+- 다음 릴리스에서 index.html의 버전 키, 모든 MJS import 버전 키, sw.js VERSION/CACHE, package.json 버전을 함께 올리세요.
+- 기존 설치에서 계속 멈추면 https://kart-rider.web.app/?v=0.8.0 을 열거나 사이트의 캐시/서비스 워커를 초기화하세요. GitHub Actions에서 Firebase Hosting 배포 성공도 확인하세요.

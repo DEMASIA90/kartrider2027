@@ -1,4 +1,4 @@
-# Firebase Hosting 자동 배포 (https://kartrider2027.web.app)
+# Firebase Hosting 자동 배포 (https://kart-rider.web.app)
 # 저장소 Settings → Secrets and variables → Actions 에 FIREBASE_SERVICE_ACCOUNT 비밀값을 넣어야 동작합니다.
 # 비밀값이 없으면 이 작업은 건너뜁니다(GitHub Pages 배포는 main.yml 이 따로 담당).
 name: Deploy to Firebase Hosting

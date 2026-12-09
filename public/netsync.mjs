@@ -2,7 +2,7 @@
 //  · other karts / hazards: snapshot interpolation (rendered ~100 ms in the past → no stutter, even with packet loss)
 //  · my own kart: client-side prediction (runs the same physics locally with my inputs → instant response),
 //    then gently corrected toward the host's authoritative state (snaps only on big differences, e.g. respawn).
-import { makeTrack, step, angleDiff } from "./core.mjs";
+import { makeTrack, step, angleDiff } from "./core.mjs?v=0.8.0";
 
 const DELAY = 0.1; // seconds of interpolation buffer
 const TIMERS = ["boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "inv"];

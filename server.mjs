@@ -176,7 +176,7 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(base, rel);
     if (!file.startsWith(base + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile())
       return json(res, { error: "not found" }, 404);
-    res.writeHead(200, { "Content-Type": mimes[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-cache" });
+    res.writeHead(200, { "Content-Type": mimes[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store, max-age=0, must-revalidate" });
     if (req.method === "HEAD") return res.end();
     fs.createReadStream(file).pipe(res);
   } catch (e) {

@@ -1,8 +1,18 @@
-import { getKart, kartPhysics } from "./karts.mjs";
+import { getKart, kartPhysics } from "./karts.mjs?v=0.8.0";
 // TURBO KART — rendering. Three.js scene (terrain, sky, PBR karts, particles, bloom) with a 2D canvas fallback.
-import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs";
+import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.8.0";
 
 export const hex = (n) => "#" + n.toString(16).padStart(6, "0");
+// Safari / older Android WebViews may not implement CanvasRenderingContext2D.roundRect.
+export function roundedPath(ctx, x, y, w, h, r) {
+  if (typeof ctx.roundRect === "function") return ctx.roundRect(x, y, w, h, r);
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
 const smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
@@ -151,7 +161,7 @@ function fallback(host) {
         ctx.beginPath();
         const shape = getKart(o.kart).shape;
         const wide = ["truck","buggy","beetle"].includes(shape);
-        ctx.roundRect(wide?-1.05:-.85, -1.4, wide?2.1:1.7, 2.8, ["bubble","beetle","roadster"].includes(shape)?.8:shape==="truck"?.08:.35);
+        roundedPath(ctx, wide?-1.05:-.85, -1.4, wide?2.1:1.7, 2.8, ["bubble","beetle","roadster"].includes(shape)?.8:shape==="truck"?.08:.35);
         ctx.fill();
         ctx.restore();
       }

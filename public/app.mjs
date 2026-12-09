@@ -1,9 +1,9 @@
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs";
-import { createVisual, drawMap, hex, setBoxLocations } from "./visual.mjs";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs";
-import { NetSync } from "./netsync.mjs";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.8.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs?v=0.8.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.8.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.8.0";
+import { NetSync } from "./netsync.mjs?v=0.8.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.8.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -184,21 +184,21 @@ function readInput() {
 // Layout choice is local to each client; never affects race simulation.
 const pref = { get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}} };
 selectedKart = safeKart(pref.get('tk-kart'));
-let screenMode = pref.get('tk-orientation') === 'landscape' ? 'landscape' : 'portrait';
+let screenMode = 'portrait'; // Every launch starts portrait, regardless of saved legacy preference.
 function applyOrientation() {
   document.body.dataset.orientation=screenMode;
   $('orientation').textContent=screenMode==='portrait'?'세로 모드 ↔':'가로 모드 ↕';
   $('raceOrientation').textContent=screenMode==='portrait'?'↔':'↕';
   $('raceOrientation').title=screenMode==='portrait'?'가로 화면 전환':'세로 화면 전환';
 }
-function toggleOrientation() { screenMode=screenMode==='portrait'?'landscape':'portrait'; pref.set('tk-orientation',screenMode); applyOrientation(); }
+function toggleOrientation() { screenMode=screenMode==='portrait'?'landscape':'portrait'; applyOrientation(); }
 $('orientation').onclick=toggleOrientation; $('raceOrientation').onclick=toggleOrientation; applyOrientation();
 const kartCanvases = new Map();
 function fallbackThumb(k,canvas) {
   const c=canvas.getContext('2d'); c.fillStyle='#142438';c.fillRect(0,0,320,180);
   c.save(); c.translate(160,90); c.rotate(-.37); c.fillStyle='#080f1b';
-  for(const x of [-56,56])for(const y of [-45,45]){c.beginPath();c.roundRect(x-16,y-21,32,42,10);c.fill();}
-  c.fillStyle=hex(k.color); c.beginPath();c.roundRect(-43,-76,86,152,['bubble','beetle','roadster'].includes(k.shape)?40:10);c.fill();
+  for(const x of [-56,56])for(const y of [-45,45]){c.beginPath();roundedPath(c, x-16,y-21,32,42,10);c.fill();}
+  c.fillStyle=hex(k.color); c.beginPath();roundedPath(c, -43,-76,86,152,['bubble','beetle','roadster'].includes(k.shape)?40:10);c.fill();
   c.fillStyle=hex(k.accent);c.fillRect(-7,-70,14,120);c.fillStyle='#17243b';c.beginPath();c.arc(0,10,24,0,Math.PI*2);c.fill(); c.restore();
 }
 for(const k of KARTS){
@@ -961,9 +961,9 @@ try {
 // ---- installable web app (PWA)
 let installEvt = null;
 const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || navigator.standalone;
-if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("./sw.js").catch(() => {});
+// Service worker is registered early by index.html, even if the game module cannot load.
 function installTip(text, canInstall) {
-  if (standalone || localStorage.getItem("tk-install-x")) return;
+  if (standalone || pref.get("tk-install-x")) return;
   $("installText").textContent = text;
   $("installGo").classList.toggle("hidden", !canInstall);
   show("installTip", true);
@@ -986,7 +986,7 @@ $("installBtn").onclick = doInstall;
 $("installGo").onclick = doInstall;
 $("installX").onclick = () => {
   show("installTip", false);
-  localStorage.setItem("tk-install-x", "1");
+  pref.set("tk-install-x", "1");
 };
 addEventListener("appinstalled", () => {
   show("installBtn", false);
@@ -1027,6 +1027,6 @@ try {
   setupOnline();
   requestAnimationFrame(loop);
 } catch (e) {
-  $("boot").textContent = "엔진 초기화 실패: " + e.message;
   console.error(e);
+  throw e; // The independent bootstrap displays a recovery action.
 }
