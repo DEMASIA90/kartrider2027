@@ -1,4 +1,4 @@
-# GitHub Pages 자동 배포: main 브랜치에 올라올 때마다 public/ 폴더를 사이트로 배포합니다.
+# GitHub Pages: upload and deploy in separate jobs to avoid artifact visibility races.
 name: Deploy to GitHub Pages
 on:
   push:
@@ -6,22 +6,60 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      artifact_name: ${{ steps.artifact_name.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Check site files
+        run: test -s public/index.html
+      - id: artifact_name
+        run: echo "name=github-pages-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          name: ${{ steps.artifact_name.outputs.name }}
+          path: public
+          retention-days: 3
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: public
+      - name: Wait for uploaded artifact to be visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 15); do
+            if count=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" -f name="$ARTIFACT_NAME" --jq '[.artifacts[] | select(.expired == false)] | length'); then
+              if [ "$count" = "1" ]; then
+                echo "Artifact is visible: $ARTIFACT_NAME"
+                exit 0
+              fi
+            fi
+            echo "Artifact not ready (attempt $attempt/15)"
+            sleep 5
+          done
+          echo "::error::Uploaded Pages artifact is not visible. Re-run all jobs and check GitHub Status."
+          exit 1
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}

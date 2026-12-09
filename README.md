@@ -23,8 +23,8 @@
 ## v0.5 변경 사항
 - **휴대폰 조작**: 왼손 = [1][2] 아이템(버튼에 아이템 아이콘 표시) · DRIFT · BRAKE, 오른손 = 아날로그 스틱(엄지를 댄 곳에 생김. ↑가속 ↓브레이크/후진 ←→조향, 대각선 동시 입력)
 - **휴대폰 뒤로가기 / Esc**: 레이스 → "나갈까요?" 확인(혼자 할 때는 그동안 일시정지), 대기실·결과 → 메뉴, 메뉴 → "게임을 종료할까요?" 확인. 레이스 중 × 버튼도 확인을 묻습니다.
-- **Firebase Hosting 자동 배포**(`kartrider2027.web.app`): `.github/workflows/firebase-hosting.yml` — 한 번 설정하면 `UPDATE_GITHUB.bat` 한 번으로 GitHub Pages와 Firebase Hosting에 동시에 반영
-  1. Firebase 콘솔 → Hosting → (처음이면 시작하기) → 아래쪽 **다른 사이트 추가** → 사이트 ID `kartrider2027`
+- **Firebase Hosting 자동 배포**(`kart-rider.web.app`): `.github/workflows/firebase-hosting.yml` — 한 번 설정하면 `UPDATE_GITHUB.bat` 한 번으로 GitHub Pages와 Firebase Hosting에 동시에 반영
+  1. Firebase 콘솔 → Hosting → (처음이면 시작하기) → 아래쪽 **다른 사이트 추가** → 사이트 ID `kart-rider`
   2. https://console.cloud.google.com/iam-admin/serviceaccounts?project=sadantcart → 서비스 계정 만들기 → 역할: **Firebase 호스팅 관리자**, **API 키 뷰어** → 완료 → 만든 계정 → 키 → 키 추가 → JSON (파일 다운로드)
   3. GitHub 저장소 → Settings → Secrets and variables → Actions → New repository secret → 이름 `FIREBASE_SERVICE_ACCOUNT`, 값 = JSON 파일 내용 전체
   4. `UPDATE_GITHUB.bat` 실행
@@ -196,3 +196,10 @@ test.mjs               규칙·AI·아이템·점프·P2P 스냅샷 인코딩 �
 - 구형 모바일 Canvas roundRect 대체 구현, 인앱 브라우저 강제 이동 제거.
 - 다음 릴리스에서 index.html의 버전 키, 모든 MJS import 버전 키, sw.js VERSION/CACHE, package.json 버전을 함께 올리세요.
 - 기존 설치에서 계속 멈추면 https://kart-rider.web.app/?v=0.8.0 을 열거나 사이트의 캐시/서비스 워커를 초기화하세요. GitHub Actions에서 Firebase Hosting 배포 성공도 확인하세요.
+
+## v0.8 deploy hotfix
+- GitHub Pages 업로드와 배포 Job 분리, upload-pages-artifact@v4 적용.
+- 실행별 artifact 이름 사용 및 REST API 조회 확인 후 배포.
+- Firebase 서비스 계정 secret 누락 시 성공처럼 건너뛰지 않고 실패 원인 명시.
+- 기존 게임 코드와 Firebase 프로젝트/사이트, 캐시 버전은 v0.8 그대로 유지.
+- UPDATE_GITHUB.bat 실행 후 Actions에서 Pages와 Firebase Hosting 두 워크플로를 각각 확인.
