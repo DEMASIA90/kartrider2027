@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "kartrider2027",
+    "site": "kart-rider",
     "public": "public",
     "ignore": [
       "firebase.json",
