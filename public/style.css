@@ -1626,3 +1626,36 @@ body[data-orientation="portrait"] #feed {display:none;}
 .audio-sliders b {font-variant-numeric:tabular-nums;color:#dfff64;font-weight:700;}
 .menu-main .audio-sliders input[type="range"] {display:block;width:100%;min-width:0;height:23px;margin:0;padding:0;border:0;background:transparent;appearance:auto;accent-color:#dfff64;touch-action:pan-y;}
 #sound[aria-pressed="false"] {opacity:.65;}
+
+/* v0.10 — logical stage is independent of the phone's OS rotation lock.
+   Only touch-first screens are rotated. Desktop keeps the centered aspect ratio.
+   Render sizes use clientWidth/Height (untransformed), not bounding rectangles. */
+body { --stage-turn:0; }
+@media (pointer:coarse) {
+  body[data-orientation="portrait"], body[data-orientation="landscape"] {
+    position:absolute;left:50%;top:50%;left:50dvw;top:50dvh;margin:0;width:100vw;height:100vh;
+    width:100dvw;height:100dvh;transform:translate(-50%,-50%);transform-origin:center;
+  }
+  body[data-orientation="portrait"] .menu-main {display:block;}
+  body[data-orientation="portrait"] .menu-main > h1 {display:block;}
+  body[data-orientation="landscape"] .bottom-hud {bottom:112px;}
+  body[data-orientation="landscape"] #stick .stick-base,
+  body[data-orientation="landscape"] #stick.active .stick-base {width:clamp(84px,16cqw,125px);height:clamp(84px,16cqw,125px);}
+  body[data-orientation="landscape"] #countdown {font-size:clamp(65px,15cqw,130px);}
+}
+@media (pointer:coarse) and (orientation:portrait) {
+  body[data-orientation="landscape"] {
+    --stage-turn:1;width:100vh;height:100vw;width:100dvh;height:100dvw;
+    transform:translate(-50%,-50%) rotate(90deg);
+  }
+}
+@media (pointer:coarse) and (orientation:landscape) {
+  body[data-orientation="portrait"] {
+    --stage-turn:-1;width:100vh;height:100vw;width:100dvh;height:100dvw;
+    transform:translate(-50%,-50%) rotate(-90deg);
+  }
+}
+/* Keep portrait labels and menu compact even on physically landscape devices. */
+body[data-orientation="portrait"] .menu-main {display:block;}
+body[data-orientation="portrait"] .menu-main > h1 {display:block;}
+body[data-orientation="portrait"] .menu-main > .eyebrow {display:block;}

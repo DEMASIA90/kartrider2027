@@ -18,6 +18,6 @@ a.setVolume('music',.2);assert.equal(a.musicBus.gain.value,.124);a.setVolume('sf
 a.setHidden(true);assert.equal(a.timer,null);assert.equal(a.master.gain.value,0);assert.equal(a.voices.size,0);a.setHidden(false);assert.ok(a.timer);
 a.setEnabled(false);assert.equal(a.timer,null);assert.equal(a.master.gain.value,0);assert.equal(a.effect('count'),false);
 const app=fs.readFileSync(new URL('./public/app.mjs',import.meta.url),'utf8'),html=fs.readFileSync(new URL('./public/index.html',import.meta.url),'utf8'),sw=fs.readFileSync(new URL('./public/sw.js',import.meta.url),'utf8');
-assert.match(app,/audio\.mjs\?v=0\.9\.0/);assert.match(app,/pointerup','touchend','click','keydown/);assert.match(app,/tk-audio-enabled/);assert.match(app,/audio\.drive\(r/);assert.match(sw,/'audio\.mjs'/);
+assert.match(app,/audio\.mjs\?v=0\.10\.0/);assert.match(app,/pointerup','touchend','click','keydown/);assert.match(app,/tk-audio-enabled/);assert.match(app,/audio\.drive\(r/);assert.match(sw,/'audio\.mjs'/);
 for(const id of ['menuSound','audioState','musicVolume','sfxVolume','musicVolumeValue','sfxVolumeValue','sound'])assert.match(html,new RegExp(`id="${id}"`));
 console.log('Audio default on, gesture unlock, all 36 FX, speed/boost/drift loops, scene changes, mixer, visibility and cache integration: PASS');

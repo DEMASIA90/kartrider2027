@@ -1,6 +1,7 @@
-import { getKart, kartPhysics } from "./karts.mjs?v=0.9.0";
+import { chaseCamera } from "./view-config.mjs?v=0.10.0";
+import { getKart, kartPhysics } from "./karts.mjs?v=0.10.0";
 // TURBO KART — rendering. Three.js scene (terrain, sky, PBR karts, particles, bloom) with a 2D canvas fallback.
-import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.9.0";
+import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.10.0";
 
 export const hex = (n) => "#" + n.toString(16).padStart(6, "0");
 // Safari / older Android WebViews may not implement CanvasRenderingContext2D.roundRect.
@@ -107,7 +108,7 @@ function fallback(host) {
       ctx.fillStyle = hex(track.ground);
       ctx.fillRect(0, 0, w, h);
       const r = s.racers.find((r) => r.id === id) || s.racers[0];
-      const scale = menu ? Math.min(w, h) / 380 : Math.min(w, h) / 110;
+      const scale = menu ? Math.min(w, h) / 380 : Math.min(w, h) / (w < h ? 125 : 116);
       ctx.save();
       ctx.translate(w * 0.5, h * (menu ? 0.5 : 0.65));
       ctx.scale(-scale, scale);
@@ -2293,6 +2294,7 @@ function threeVisual(host, T, addons, initialQuality) {
       p = o.g.position;
     const dest = new T.Vector3(),
       look = new T.Vector3();
+    const chase = chaseCamera(w / Math.max(1, h), me.boost > 0);
     if (menu) {
       previewTime += dt;
       const a = me.heading + 2.4 + Math.sin(previewTime * 0.22) * 0.5;
@@ -2300,10 +2302,9 @@ function threeVisual(host, T, addons, initialQuality) {
       look.set(p.x, p.y + 1.1, p.z);
     } else {
       const ang = me.heading + (me.drift ? angleDiff(me.yaw, me.heading) * 0.35 : 0);
-      const boosting = me.boost > 0;
-      const dist = boosting ? 8.6 : 7.4;
+      const dist = chase.distance;
       const camY = Math.max(p.y, me.fall > 0 ? p.y : ground(track, me.s).y);
-      dest.set(p.x - Math.sin(ang) * dist, camY + 3.3 + (boosting ? 0.2 : 0), p.z - Math.cos(ang) * dist);
+      dest.set(p.x - Math.sin(ang) * dist, camY + chase.height, p.z - Math.cos(ang) * dist);
       look.set(p.x + Math.sin(ang) * 7, p.y + 1.3, p.z + Math.cos(ang) * 7);
       if (me.fall > 0) look.set(p.x, p.y, p.z);
     }
@@ -2330,7 +2331,7 @@ function threeVisual(host, T, addons, initialQuality) {
       camera.position.set(...globalThis.tkCam.pos);
       camera.lookAt(...globalThis.tkCam.look);
     }
-    const fov = menu ? 55 : 70 + (me.boost > 0 ? 10 : 0) + fovKick * 6 + clamp(me.speed / 34, 0, 1.5) * 3;
+    const fov = menu ? 55 : chase.fov + fovKick * 6 + clamp(me.speed / 34, 0, 1.5) * 3;
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
       camera.updateProjectionMatrix();

@@ -1,10 +1,11 @@
-import { KartAudio } from "./audio.mjs?v=0.9.0";
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.9.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs?v=0.9.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.9.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.9.0";
-import { NetSync } from "./netsync.mjs?v=0.9.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.9.0";
+import { stageOrientation, localDelta } from "./view-config.mjs?v=0.10.0";
+import { KartAudio } from "./audio.mjs?v=0.10.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.10.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs?v=0.10.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.10.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.10.0";
+import { NetSync } from "./netsync.mjs?v=0.10.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.10.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -135,8 +136,8 @@ const stick = { id: null, nx: 0, ny: 0 };
   const move = (e) => {
     const r = base.getBoundingClientRect(),
       R = r.width * 0.42;
-    let dx = e.clientX - (r.left + r.width / 2),
-      dy = e.clientY - (r.top + r.height / 2);
+    const turn = Number(getComputedStyle(document.body).getPropertyValue('--stage-turn')) || 0;
+    let {x:dx,y:dy} = localDelta(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2), turn);
     const d = Math.hypot(dx, dy);
     if (d > R) {
       dx *= R / d;
@@ -150,11 +151,17 @@ const stick = { id: null, nx: 0, ny: 0 };
   };
   const end = (e) => {
     if (e.pointerId !== stick.id) return;
+    resetStick();
+  };
+  function resetStick() {
+    const pointerId = stick.id;
     stick.id = null;
+    if (pointerId !== null && zone.hasPointerCapture(pointerId)) zone.releasePointerCapture(pointerId);
     stick.nx = stick.ny = 0;
     knob.style.transform = "translate(-50%, -50%)";
     zone.classList.remove("active", "up", "down");
-  };
+  }
+  zone.addEventListener("tk-reset", resetStick);
   zone.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     if (stick.id !== null) return;
@@ -206,15 +213,28 @@ window.addEventListener('pagehide',()=>audio.setHidden(true));
 window.addEventListener('pageshow',()=>audio.setHidden(document.hidden));
 updateAudioUI();
 
-let screenMode = 'portrait'; // Every launch starts portrait, regardless of saved legacy preference.
-function applyOrientation() {
-  document.body.dataset.orientation=screenMode;
-  $('orientation').textContent=screenMode==='portrait'?'세로 모드 ↔':'가로 모드 ↕';
-  $('raceOrientation').textContent=screenMode==='portrait'?'↔':'↕';
-  $('raceOrientation').title=screenMode==='portrait'?'가로 화면 전환':'세로 화면 전환';
+let screenMode = 'portrait'; // Preferred RACE mode only; every launch starts portrait.
+function clearDrivingControls() {
+  keys.clear(); touch.clear();
+  $('stick').dispatchEvent(new Event('tk-reset'));
+  for (const button of document.querySelectorAll('#touch button')) button.classList.remove('active');
 }
-function toggleOrientation() { screenMode=screenMode==='portrait'?'landscape':'portrait'; applyOrientation(); }
-$('orientation').onclick=toggleOrientation; $('raceOrientation').onclick=toggleOrientation; applyOrientation();
+function applyOrientation() {
+  const next = stageOrientation(mode, screenMode);
+  if (document.body.dataset.orientation !== next) clearDrivingControls();
+  document.body.dataset.orientation = next;
+  $('orientation').textContent = screenMode === 'portrait' ? '주행: 세로 ↔' : '주행: 가로 ↕';
+  $('orientation').title = '메뉴는 항상 세로 · 레이스 화면 모드 선택';
+  $('orientation').setAttribute('aria-pressed', String(screenMode === 'landscape'));
+  $('raceOrientation').textContent = screenMode === 'portrait' ? '↔' : '↕';
+  $('raceOrientation').title = screenMode === 'portrait' ? '가로 화면 전환' : '세로 화면 전환';
+}
+function toggleOrientation() { screenMode = screenMode === 'portrait' ? 'landscape' : 'portrait'; applyOrientation(); }
+$('orientation').onclick = toggleOrientation; $('raceOrientation').onclick = toggleOrientation; applyOrientation();
+// OS rotation may change the viewport while a thumb is down. Clear stale inputs once.
+const viewportOrientation = matchMedia('(orientation: portrait)');
+if (viewportOrientation.addEventListener) viewportOrientation.addEventListener('change', clearDrivingControls);
+else viewportOrientation.addListener?.(clearDrivingControls);
 const kartCanvases = new Map();
 function fallbackThumb(k,canvas) {
   const c=canvas.getContext('2d'); c.fillStyle='#142438';c.fillRect(0,0,320,180);
@@ -304,6 +324,8 @@ $("quality").onchange = () => {
 
 function view(next) {
   mode = next;
+  applyOrientation();
+  clearDrivingControls();
   audio.setScene(next, next === "race" ? game?.map : "village");
   show("menu", next === "menu");
   show("lobby", next === "lobby");

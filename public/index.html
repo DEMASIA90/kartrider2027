@@ -12,13 +12,20 @@
       /* Critical portrait layout: applied before any stylesheet/module loads. */
       html { width:100%;height:100%;margin:0;display:grid;place-items:center;background:#080e18;overflow:hidden; }
       body[data-orientation="portrait"] { position:relative;margin:auto;width:min(100vw,66.67vh);height:100vh;width:min(100vw,66.67dvh);height:100dvh;overflow:hidden; }
+      /* Match the logical portrait stage on touch devices even when the OS is landscape-locked. */
+      @media (pointer:coarse) and (orientation:landscape) {
+        body[data-orientation="portrait"] { position:absolute;left:50%;top:50%;left:50dvw;top:50dvh;margin:0;width:100vh;height:100vw;width:100dvh;height:100dvw;transform:translate(-50%,-50%) rotate(-90deg);transform-origin:center; }
+      }
+      @media (pointer:coarse) and (orientation:portrait) {
+        body[data-orientation="portrait"] {width:100vw;}
+      }
       #boot { position:absolute;inset:0;z-index:30;display:grid;place-content:center;text-align:center;background:#101723;color:#fff;font:bold clamp(26px,8vw,48px) Arial,sans-serif;letter-spacing:-1px; }
       #boot small { display:block;font:400 14px Arial,sans-serif;margin:12px 16px;letter-spacing:0; }
       #bootRetry { margin:12px auto;padding:12px 18px;font:700 14px Arial,sans-serif;border:1px solid #ffffff66;border-radius:8px;background:#26364c;color:#fff;cursor:pointer; }
       #bootRetry[hidden] { display:none; }
       #boot:not([hidden]) ~ #brand { visibility:hidden; }
     </style>
-    <link rel="manifest" href="./manifest.webmanifest?v=0.9.0" />
+    <link rel="manifest" href="./manifest.webmanifest?v=0.10.0" />
     <meta name="theme-color" content="#101723" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,7 +33,7 @@
     <meta name="apple-mobile-web-app-title" content="TURBO KART" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" href="./icons/icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=0.9.0" />
+    <link rel="stylesheet" href="./style.css?v=0.10.0" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&amp;family=Noto+Sans+KR:wght@400;600;800&amp;display=swap" media="print" onload="this.media='all'" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -43,7 +50,7 @@
     </div>
     <div id="boot" role="status" aria-live="polite">TURBO KART <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
     <header id="brand">
-      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.9</span><button id="orientation" class="orientation-btn" type="button" aria-label="화면 모드 전환">세로 모드 ↔</button>
+      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.10</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
@@ -221,7 +228,7 @@
         window.tkBootFailure = function (error) {
           if (!document.getElementById("boot")) return;
           console.error("TURBO KART startup:", error);
-          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.9)";
+          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.10)";
           retry.hidden = false;
           // One automatic retry, never an endless refresh loop. Do not erase offline assets automatically.
           if (navigator.onLine !== false && !params.has("tk-retry")) recover(false);
@@ -236,7 +243,7 @@
       })();
     </script>
     <script type="module">
-      import("./app.mjs?v=0.9.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
+      import("./app.mjs?v=0.10.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
     </script>
   </body>
 </html>
