@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+    <title>TURBO KART · Arcade Racing</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+    </script>
+  </head>
+  <body>
+    <div id="world"></div>
+    <div id="vignette"></div>
+    <div id="fxlayer">
+      <div id="speedlines"></div>
+      <div id="trapfx"></div>
+      <div id="inkfx"><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="flash"></div>
+    </div>
+    <div id="boot">TURBO KART <small>게임 엔진 로딩 중…</small></div>
+    <header id="brand">
+      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.2</span
+      ><span id="engine" class="engine">ENGINE</span>
+    </header>
+    <section id="menu" class="menu">
+      <div class="menu-main">
+        <div class="eyebrow">01 / THE STARTING GRID</div>
+        <h1>READY<br />TO <em>RACE.</em></h1>
+        <p>코너는 드리프트로, 역전은 아이템으로.<br />8인 아케이드 카트 레이싱 · 아이템전</p>
+        <div class="field-row">
+          <label>레이서 이름<input id="name" maxlength="16" value="RACER" /></label
+          ><label
+            >AI 난이도<select id="difficulty" autocomplete="off">
+              <option value="easy">초급</option>
+              <option value="normal" selected>보통</option>
+              <option value="hard">상급</option>
+            </select></label
+          >
+        </div>
+        <div class="field-row">
+          <label
+            >총 참가자<select id="count">
+              <option>2</option>
+              <option>4</option>
+              <option>6</option>
+              <option selected>8</option>
+            </select></label
+          ><label
+            >랩 수<select id="laps">
+              <option>1</option>
+              <option selected>2</option>
+              <option>3</option>
+              <option>4</option>
+              <option>5</option>
+            </select></label
+          ><label
+            >그래픽<select id="quality">
+              <option value="high">고품질</option>
+              <option value="medium">보통</option>
+              <option value="low">저사양</option>
+            </select></label
+          >
+        </div>
+        <button id="solo" class="primary">AI 레이스 시작 <span>▶</span></button
+        ><button id="create" class="secondary">온라인 방 만들기 <span>＋</span></button>
+        <div class="join"><input id="roomcode" placeholder="방 코드 6자리" maxlength="6" /><button id="join">입장 ↗</button></div>
+        <div id="notice" aria-live="polite"></div>
+      </div>
+      <div class="menu-maps">
+        <div class="eyebrow">02 / SELECT CIRCUIT</div>
+        <div id="maps"></div>
+        <div class="hint">
+          <b>←↑→↓</b> 주행 · <b>Shift</b> 드리프트 · <b>1 · 2</b> 아이템 사용 · <b>R</b> 복귀<br />
+          GO! 순간 ↑ = 출발 부스터 · 드리프트 끝에 ↑ 다시 누르기 = 순간 부스터 · 물방울에 갇히면 ←→ 연타
+        </div>
+      </div>
+    </section>
+    <section id="lobby" class="panel hidden">
+      <div class="eyebrow">MULTIPLAYER / PRIVATE ROOM</div>
+      <h2>출발 대기실</h2>
+      <div class="room-display" id="roomDisplay"></div>
+      <button id="copyCode" class="secondary">방 코드 복사</button>
+      <p id="lobbyInfo"></p>
+      <p id="lobbyStatus" class="hint"></p>
+      <div id="players"></div>
+      <button id="startOnline" class="primary">레이스 시작 ▶</button><button id="leave" class="secondary">나가기</button>
+      <p class="hint">친구는 초대 링크를 열거나 방 코드 6자리로 입장합니다. 빈 자리는 AI로 채워집니다. 방장 탭을 닫으면 방이 사라집니다.</p>
+    </section>
+    <div id="hud" class="hidden">
+      <div class="standings">
+        <div class="rankline">
+          <strong id="rank">1</strong><span>/ <b id="total">8</b><small>POSITION</small></span>
+        </div>
+        <div id="leaderboard"></div>
+      </div>
+      <div class="race-top">
+        <span id="mapTitle"></span>
+        <div><b id="lap">1</b><span id="lapTotal">/3 LAP</span></div>
+        <strong id="timer">00:00.00</strong>
+      </div>
+      <div class="right-tools">
+        <button id="resetKart" title="트랙 복귀 (R)">↻</button><button id="sound" title="사운드">♫</button
+        ><button id="exit" title="나가기">×</button>
+      </div>
+      <div class="mini">
+        <canvas id="minimap" width="240" height="180"></canvas>
+      </div>
+      <div id="countdown"></div>
+      <div id="banner"></div>
+      <div id="toast"></div>
+      <div id="warn"></div>
+      <div id="feed"></div>
+      <div class="bottom-hud">
+        <div class="inventory">
+          <div class="slots">
+            <div id="slot0" class="slot"><small>1</small><span>—</span></div>
+            <div id="slot1" class="slot"><small>2</small><span>—</span></div>
+          </div>
+          <div class="item-help">숫자 1 · 2 키로 사용</div>
+          <div class="driftbar"><i id="charge"></i></div>
+          <small>DRIFT GAUGE → 부스터</small>
+        </div>
+        <div class="speed">
+          <div class="speedring" id="speedRing">
+            <div><strong id="speed">000</strong><small>KM/H</small></div>
+          </div>
+          <span id="status">READY</span>
+        </div>
+      </div>
+      <div id="touch">
+        <div class="touch-left">
+          <button data-key="left">◀</button><button data-key="right">▶</button><button data-key="drift">DRIFT</button>
+        </div>
+        <div class="touch-right">
+          <button data-key="use">1</button><button data-key="use2">2</button><button data-key="brake">BRAKE</button
+          ><button data-key="gas">▲</button>
+        </div>
+      </div>
+    </div>
+    <section id="results" class="panel hidden">
+      <div class="eyebrow">RACE COMPLETE / OFFICIAL RESULTS</div>
+      <h2 id="resultTitle">FINISH!</h2>
+      <div id="resultList"></div>
+      <button id="retry" class="primary">로비로 돌아가기</button>
+    </section>
+    <div id="fallback" class="hidden">3D 모듈 또는 WebGL 사용 불가 · 2D 호환 모드</div>
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>

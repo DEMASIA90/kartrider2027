@@ -1,0 +1,814 @@
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs";
+import { createVisual, drawMap, hex, setBoxLocations } from "./visual.mjs";
+import { RTDB, P2PHost, P2PGuest } from "./p2p.mjs";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js";
+
+const $ = (id) => document.getElementById(id),
+  show = (id, v) => $(id).classList.toggle("hidden", !v);
+let selected = "village",
+  visual,
+  local,
+  net = null,
+  stream = null,
+  game = null,
+  mode = "menu",
+  myId = "local",
+  track,
+  preview,
+  last = performance.now(),
+  acc = 0,
+  hudClock = 0,
+  seq = 0,
+  toastUntil = 0,
+  bannerUntil = 0,
+  sendClock = 0,
+  inflight = false,
+  muted = true,
+  audio,
+  engineOsc,
+  engineGain,
+  lastCount = "",
+  roulette = null,
+  flashT = 0;
+
+// ------------------------------------------------------------------ input
+// Physical key codes (e.code) so Korean IME / layouts don't matter.
+const keys = new Set(),
+  touch = new Set();
+const input = { gas: 0, brake: 0, steer: 0, drift: false, use: 0, use2: 0, swap: 0, reset: 0 };
+const keyMap = {
+  ArrowUp: "gas",
+  KeyW: "gas",
+  ArrowDown: "brake",
+  KeyS: "brake",
+  ArrowLeft: "left",
+  KeyA: "left",
+  ArrowRight: "right",
+  KeyD: "right",
+  ShiftLeft: "drift",
+  ShiftRight: "drift",
+  Digit1: "use",
+  Numpad1: "use",
+  Digit2: "use2",
+  Numpad2: "use2",
+  KeyR: "reset",
+};
+// fallback for browsers / IMEs that report an empty e.code
+const legacy = { 38: "ArrowUp", 40: "ArrowDown", 37: "ArrowLeft", 39: "ArrowRight", 16: "ShiftLeft", 49: "Digit1", 50: "Digit2", 97: "Numpad1", 98: "Numpad2", 82: "KeyR", 87: "KeyW", 65: "KeyA", 83: "KeyS", 68: "KeyD" };
+const codeOf = (e) => e.code || legacy[e.keyCode] || "";
+const commands = new Set(["use", "use2", "reset"]);
+function activate(k) {
+  if (!commands.has(k)) return;
+  input[k]++;
+  // instant local feedback (the result arrives with the next simulation step)
+  if (k === "use") pulse($("slot0"));
+  if (k === "use2") pulse($("slot1"));
+}
+function pulse(el) {
+  el.classList.remove("press");
+  void el.offsetWidth;
+  el.classList.add("press");
+}
+function onKeyDown(e) {
+  if (mode !== "race") return;
+  const code = codeOf(e),
+    k = keyMap[code];
+  if (!k) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat && !keys.has(code)) activate(k);
+  keys.add(code);
+}
+function onKeyUp(e) {
+  const code = codeOf(e);
+  keys.delete(code);
+  // keyup can trigger browser menus or focused buttons — swallow during a race
+  if (mode === "race" && keyMap[code]) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}
+window.addEventListener("keydown", onKeyDown, { capture: true });
+window.addEventListener("keyup", onKeyUp, { capture: true });
+window.addEventListener("blur", () => {
+  keys.clear();
+  touch.clear();
+  document.querySelectorAll("#touch button").forEach((b) => b.classList.remove("active"));
+});
+// accidental Ctrl+W during a race (cannot be blocked by pages) → ask before leaving
+window.addEventListener("beforeunload", (e) => {
+  if (mode === "race") {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+for (const b of document.querySelectorAll("#touch button")) {
+  const k = b.dataset.key;
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    b.setPointerCapture(e.pointerId);
+    if (!touch.has(k)) activate(k);
+    touch.add(k);
+    b.classList.add("active");
+  });
+  const up = () => {
+    touch.delete(k);
+    b.classList.remove("active");
+  };
+  b.addEventListener("pointerup", up);
+  b.addEventListener("pointercancel", up);
+  b.addEventListener("lostpointercapture", up);
+}
+function readInput() {
+  const held = (k) => touch.has(k) || [...keys].some((c) => keyMap[c] === k);
+  input.gas = held("gas") ? 1 : 0;
+  input.brake = held("brake") ? 1 : 0;
+  input.steer = Number(held("left")) - Number(held("right"));
+  input.drift = held("drift");
+  return input;
+}
+
+// ------------------------------------------------------------------ menu
+function configure() {
+  return {
+    name: $("name").value.trim() || "RACER",
+    map: selected,
+    count: +$("count").value,
+    laps: +$("laps").value,
+    difficulty: $("difficulty").value,
+  };
+}
+function setMap(id, source) {
+  track = makeTrack(id);
+  const sample = source || createRace(id, [{ id: "local", name: "RACER" }], 1);
+  setBoxLocations(sample.boxes);
+  visual.build(track);
+}
+function menuMap(id) {
+  selected = id;
+  document.querySelectorAll(".map-card").forEach((b) => b.classList.toggle("selected", b.dataset.id === id));
+  preview = createRace(id, [{ id: "local", name: $("name").value || "RACER" }], 1, 3);
+  setMap(id, preview);
+}
+for (const m of MAPS) {
+  const b = document.createElement("button");
+  b.className = "map-card";
+  b.dataset.id = m.id;
+  const cv = document.createElement("canvas");
+  cv.width = 220;
+  cv.height = 150;
+  drawMap(cv, makeTrack(m.id), [], "", true);
+  const info = document.createElement("div");
+  info.innerHTML = `<b>${m.name}</b><small>${m.en}</small><em>${m.desc || ""}</em><small class="level">${m.level}</small>`;
+  b.append(cv, info);
+  b.onclick = () => menuMap(m.id);
+  $("maps").append(b);
+}
+$("difficulty").value = "normal";
+const savedQ = localStorage.getItem("tk-quality");
+$("quality").value = savedQ || (matchMedia("(pointer: coarse)").matches ? "medium" : "high");
+$("quality").onchange = () => {
+  localStorage.setItem("tk-quality", $("quality").value);
+  visual?.setQuality?.($("quality").value);
+  if (visual) $("engine").textContent = engineLabel();
+};
+const engineLabel = () => (visual.kind === "3D" ? `THREE.JS / 3D · ${$("quality").value.toUpperCase()}` : "COMPAT / 2D");
+
+function view(next) {
+  if (next !== "race" && engineGain) engineGain.gain.value = 0;
+  mode = next;
+  show("menu", next === "menu");
+  show("lobby", next === "lobby");
+  show("hud", next === "race");
+  show("results", next === "results");
+  document.body.classList.toggle("racing", next === "race");
+  keys.clear();
+  touch.clear();
+  // a focused button would otherwise eat Space / Enter during the race
+  if (next === "race") document.activeElement?.blur?.();
+  if (next !== "race") document.body.className = document.body.className.replace(/\bfx-\S+/g, "").trim();
+}
+function begin(s, id, kind, source) {
+  myId = id;
+  game = s;
+  seq = s.events?.length ? s.events.at(-1).id : 0;
+  toastUntil = bannerUntil = 0;
+  input.use = input.use2 = input.swap = input.reset = 0;
+  acc = 0;
+  lastCount = "";
+  setMap(s.map, source);
+  view("race");
+  $("mapTitle").textContent = track.en;
+  $("total").textContent = s.racers.length;
+  $("lapTotal").textContent = `/${s.laps} LAP`;
+  for (const id of ["feed", "toast", "banner", "warn"]) $(id).textContent = "";
+  $("leaderboard").replaceChildren();
+  for (const i of [0, 1]) $("slot" + i).dataset.item = "x";
+  hud(s);
+}
+// HUD buttons must never take keyboard focus — otherwise Space would also "click" ♫ / ↻ / × on keyup
+for (const el of document.querySelectorAll("#hud button, .slot")) {
+  el.tabIndex = -1;
+  el.addEventListener("mousedown", (e) => e.preventDefault());
+}
+$("resetKart").onclick = () => activate("reset");
+$("slot0").onclick = () => activate("use");
+$("slot1").onclick = () => activate("use2");
+$("solo").onclick = () => {
+  const c = configure();
+  local = createRace(c.map, [{ id: "local", name: c.name }], c.count, c.laps, c.difficulty);
+  begin(snapshot(local), "local", "solo", local);
+};
+
+// ------------------------------------------------------------------ online
+// "p2p": Firebase(signaling) + WebRTC, works on GitHub Pages / Firebase Hosting (host's browser runs the race)
+// "server": node server.mjs (LAN / own server).   null: solo only
+const params = new URLSearchParams(location.search);
+const dbURL = params.get("rtdb") || FIREBASE.databaseURL;
+const iceServers = params.get("ice") === "none" ? [] : ICE_SERVERS;
+const db = dbURL ? new RTDB(dbURL) : null;
+let onlineMode = null,
+  p2p = null,
+  roomCode = "";
+const isHost = () => p2p instanceof P2PHost,
+  isGuest = () => p2p instanceof P2PGuest;
+const shareLink = (code) => `${location.origin}${location.pathname}?room=${code}`;
+
+function lobby(s) {
+  roomCode = s.code;
+  $("roomDisplay").textContent = s.code;
+  $("lobbyInfo").textContent = `${MAPS.find((m) => m.id === s.map)?.name} · ${s.laps} LAP · ${s.players.length}/${s.count}명`;
+  $("players").replaceChildren();
+  for (let i = 0; i < s.count; i++) {
+    const p = s.players[i],
+      row = document.createElement("div");
+    row.className = "player";
+    const dot = document.createElement("i");
+    dot.style.background = p ? (p.online ? "#dbff50" : "#ffb02e") : "#6e8297";
+    const name = document.createElement("span");
+    name.textContent = p ? p.name + (p.id === myId ? " (나)" : "") : "AI 자동 충원";
+    const info = document.createElement("span");
+    info.textContent = p?.id === s.host ? "HOST" : p ? (p.online ? "READY" : "연결 중…") : "BOT";
+    row.append(dot, name, info);
+    $("players").append(row);
+  }
+  const amHost = s.host === myId;
+  $("startOnline").disabled = !amHost || s.running;
+  $("startOnline").textContent = amHost ? "레이스 시작 ▶" : "방장이 시작할 때까지 대기";
+  $("copyCode").textContent = onlineMode === "p2p" ? "초대 링크 복사" : "방 코드 복사";
+}
+function lobbyStatus(t) {
+  $("lobbyStatus").textContent = t;
+}
+function backToMenu(msg = "") {
+  p2p = null;
+  local = null;
+  game = null;
+  myId = "local";
+  view("menu");
+  menuMap(selected);
+  report(msg);
+}
+
+async function connect(kind) {
+  if (!visual || !onlineMode) return;
+  if (onlineMode === "server") return connectServer(kind);
+  const c = configure();
+  const code = $("roomcode").value.trim().toUpperCase();
+  if (kind === "join" && !/^[A-Z0-9]{6}$/.test(code)) return report("방 코드 6자리를 입력하세요.");
+  report(kind === "create" ? "방 만드는 중…" : "방장에게 연결 중… (최대 25초)");
+  for (const id of ["create", "join"]) $(id).disabled = true;
+  try {
+    if (kind === "create") {
+      const host = new P2PHost({
+        db,
+        ice: iceServers,
+        name: c.name,
+        cfg: { map: c.map, laps: c.laps, count: c.count, difficulty: c.difficulty },
+        on: {
+          lobby: (players) => p2p === host && mode === "lobby" && lobby({ code: host.code, host: host.id, ...host.cfg, players, running: false }),
+          input: (gid, i) => local && setInput(local, gid, i),
+          left: (gid, name) => {
+            const r = local?.racers.find((x) => x.id === gid);
+            if (r) r.ai = true;
+            if (mode === "race") toast(`${name} 연결 끊김 → AI가 대신 주행`, 1600);
+            else lobbyStatus(`${name} 퇴장`);
+          },
+          status: lobbyStatus,
+        },
+      });
+      p2p = host;
+      myId = host.id;
+      await host.open();
+      view("lobby");
+      lobbyStatus("초대 링크나 방 코드를 친구에게 보내세요.");
+      host.emitLobby();
+    } else {
+      const guest = new P2PGuest({
+        db,
+        ice: iceServers,
+        name: c.name,
+        on: {
+          lobby: (players, cfg, hostId) => {
+            if (p2p !== guest) return;
+            if (mode !== "lobby") {
+              local = game = null;
+              view("lobby");
+            }
+            lobby({ code, host: hostId, ...cfg, players, running: false });
+            lobbyStatus("연결됨 · 방장이 시작하면 레이스가 시작됩니다.");
+          },
+          start: (snap) => p2p === guest && begin(snap, guest.id, "p2p"),
+          snap: (snap) => {
+            if (p2p === guest && (mode === "race" || mode === "results")) game = snap;
+          },
+          bye: (msg) => p2p === guest && backToMenu(msg),
+        },
+      });
+      p2p = guest;
+      myId = guest.id;
+      await guest.join(code);
+      if (mode !== "lobby" && mode !== "race") view("lobby");
+    }
+    report("");
+  } catch (e) {
+    p2p?.close?.();
+    p2p = null;
+    myId = "local";
+    report(e.message);
+  } finally {
+    for (const id of ["create", "join"]) $(id).disabled = !onlineMode;
+  }
+}
+
+// ---- node server mode
+async function api(endpoint, body) {
+  const r = await fetch("api/" + endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json();
+  if (!r.ok) throw Error(j.error || "서버 오류");
+  return j;
+}
+function auth() {
+  return { room: net.code, id: net.id, key: net.key };
+}
+function report(t) {
+  $("notice").textContent = t;
+}
+async function connectServer(kind) {
+  report("서버 연결 중…");
+  try {
+    const c = configure(),
+      s = await api(kind, kind === "create" ? c : { name: c.name, room: $("roomcode").value.trim().toUpperCase() });
+    net = s;
+    myId = s.id;
+    local = null;
+    view("lobby");
+    lobby(s);
+    report("");
+    stream = new EventSource("api/events?" + new URLSearchParams(auth()));
+    stream.addEventListener("lobby", (e) => lobby(JSON.parse(e.data)));
+    stream.addEventListener("race", (e) => {
+      const snap = JSON.parse(e.data);
+      if (mode === "lobby") begin(snap, net.id, "online");
+      else if (mode === "race" || mode === "results") game = snap;
+    });
+    stream.onerror = () => {
+      if (mode === "lobby") lobbyStatus("연결이 끊어졌습니다. 재연결 중…");
+      else if (mode === "race") toast("서버 재연결 중…", 1400);
+    };
+  } catch (e) {
+    report(e.message);
+  }
+}
+$("create").onclick = () => connect("create");
+$("join").onclick = () => connect("join");
+$("startOnline").onclick = async () => {
+  if (isHost()) {
+    const c = p2p.cfg;
+    local = createRace(c.map, p2p.humans(), c.count, c.laps, c.difficulty);
+    const snap = snapshot(local);
+    p2p.start(snap);
+    begin(snap, p2p.id, "p2p", local);
+    return;
+  }
+  try {
+    await api("start", auth());
+  } catch (e) {
+    lobbyStatus(e.message);
+  }
+};
+$("copyCode").onclick = async () => {
+  const text = onlineMode === "p2p" ? shareLink(roomCode) : roomCode;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copyCode").textContent = "복사 완료!";
+  } catch {
+    lobbyStatus(text);
+  }
+};
+async function leave() {
+  if (p2p) {
+    const x = p2p;
+    p2p = null;
+    x.close();
+  }
+  if (net) {
+    const a = auth();
+    stream?.close();
+    net = null;
+    stream = null;
+    try {
+      await api("leave", a);
+    } catch {}
+  }
+  backToMenu();
+}
+$("leave").onclick = leave;
+$("exit").onclick = leave;
+$("retry").onclick = () => {
+  if (isHost()) {
+    // same room, same friends → back to the waiting room for a rematch
+    local = game = null;
+    view("lobby");
+    p2p.toLobby();
+    lobbyStatus("다음 레이스를 준비하세요. 맵을 바꾸려면 방을 새로 만드세요.");
+  } else if (isGuest()) {
+    view("lobby");
+    lobbyStatus("방장이 다음 레이스를 시작할 때까지 대기 중…");
+  } else leave();
+};
+
+// ------------------------------------------------------------------ HUD
+function time(t) {
+  if (t === null) return "DNF";
+  t = Math.max(0, t);
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}.${String(Math.floor((t % 1) * 100)).padStart(2, "0")}`;
+}
+function toast(t, ms = 1200, cls = "") {
+  $("toast").textContent = t;
+  $("toast").className = cls;
+  pulse($("toast"));
+  toastUntil = performance.now() + ms;
+}
+function banner(t, ms = 1600) {
+  $("banner").textContent = t;
+  pulse($("banner"));
+  bannerUntil = performance.now() + ms;
+}
+function sound(type) {
+  if (muted || !audio) return;
+  const o = audio.createOscillator(),
+    g = audio.createGain(),
+    t = audio.currentTime;
+  const spec = {
+    pickup: ["sine", 720, 1300, 0.06],
+    use: ["triangle", 420, 200, 0.06],
+    explode: ["sawtooth", 110, 40, 0.08],
+    finish: ["sine", 880, 1320, 0.07],
+    pad: ["square", 300, 900, 0.035],
+    jump: ["triangle", 260, 620, 0.05],
+    land: ["sine", 140, 60, 0.07],
+    instant: ["square", 500, 1400, 0.03],
+    count: ["sine", 560, 560, 0.06],
+    go: ["sine", 1040, 1040, 0.07],
+    splash: ["sine", 900, 200, 0.05],
+    noitem: ["square", 160, 140, 0.03],
+  }[type] || ["sine", 390, 190, 0.05];
+  o.type = spec[0];
+  o.frequency.setValueAtTime(spec[1], t);
+  o.frequency.exponentialRampToValueAtTime(spec[2], t + 0.17);
+  g.gain.setValueAtTime(spec[3], t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+  o.connect(g).connect(audio.destination);
+  o.start();
+  o.stop(t + 0.27);
+}
+$("sound").onclick = async () => {
+  muted = !muted;
+  $("sound").textContent = muted ? "♫" : "♪";
+  if (!muted) {
+    try {
+      if (!audio) {
+        audio = new (window.AudioContext || window.webkitAudioContext)();
+        engineOsc = audio.createOscillator();
+        engineGain = audio.createGain();
+        engineOsc.type = "triangle";
+        engineGain.gain.value = 0;
+        engineOsc.connect(engineGain).connect(audio.destination);
+        engineOsc.start();
+      }
+      await audio.resume();
+    } catch {
+      muted = true;
+    }
+  } else if (engineGain) engineGain.gain.value = 0;
+};
+function setSlot(i, k, it) {
+  const b = $("slot" + i);
+  if (b.dataset.item === k) return;
+  b.dataset.item = k;
+  b.innerHTML = `<small>${i + 1}</small><span>${it ? it.icon : "—"}</span>${it ? `<b>${it.name}</b>` : ""}`;
+  b.style.background = it ? `radial-gradient(circle at 50% 35%, ${it.color}88, #0d1d31ee 70%)` : "";
+  b.classList.toggle("full", !!it);
+}
+function slots(r) {
+  const now = performance.now();
+  for (let i = 0; i < 2; i++) {
+    if (roulette && roulette.slot === i && now < roulette.until) {
+      const keysList = Object.keys(ITEMS),
+        k = keysList[Math.floor(now / 60) % keysList.length];
+      setSlot(i, "roll" + k, ITEMS[k]);
+      $("slot" + i).classList.add("rolling");
+      continue;
+    }
+    $("slot" + i).classList.remove("rolling");
+    setSlot(i, r.items[i] || "", ITEMS[r.items[i]]);
+  }
+}
+function fx(name, on) {
+  document.body.classList.toggle("fx-" + name, !!on);
+}
+function hud(s) {
+  const r = s.racers.find((r) => r.id === myId);
+  if (!r) return;
+  $("rank").textContent = r.rank;
+  $("lap").textContent = clamp(Math.floor(Math.max(0, r.progress) / track.length) + 1, 1, s.laps);
+  $("timer").textContent = time(s.time);
+  $("speed").textContent = String(Math.round(Math.abs(r.speed) * 6.4)).padStart(3, "0");
+  $("speedRing").style.setProperty("--speed", `${clamp(Math.abs(r.speed) * 6.4 * 1.1, 0, 360)}deg`);
+  $("charge").style.width = `${r.charge * 100}%`;
+  $("charge").classList.toggle("full", r.charge >= 0.99);
+  $("status").textContent =
+    r.finish !== null
+      ? "FINISHED"
+      : r.trap
+        ? "갇힘! ←→ 연타"
+        : r.stun
+          ? "HIT!"
+          : r.shrink
+            ? "축소됨"
+            : r.boost
+              ? r.boostKind === "instant"
+                ? "순간 부스터"
+                : r.boostKind === "pad"
+                  ? "대쉬 부스터"
+                  : "NITRO BOOST"
+              : r.air
+                ? "AIR!"
+                : r.drift
+                  ? "DRIFTING"
+                  : r.shield
+                    ? "SHIELD"
+                    : r.speed < 0
+                      ? "REVERSE"
+                      : "RACING";
+  const lb = $("leaderboard");
+  lb.replaceChildren();
+  for (const p of [...s.racers].sort((a, b) => a.rank - b.rank)) {
+    const row = document.createElement("div");
+    row.className = "standing" + (p.id === myId ? " me" : "");
+    const rk = document.createElement("b");
+    rk.textContent = p.rank;
+    const dot = document.createElement("i");
+    dot.style.background = hex(p.color);
+    const name = document.createElement("span");
+    name.textContent = p.name;
+    const ai = document.createElement("em");
+    ai.textContent = p.finish !== null ? "✓" : p.ai ? "AI" : "";
+    row.append(rk, dot, name, ai);
+    lb.append(row);
+  }
+  drawMap($("minimap"), track, s.racers, myId);
+  // countdown
+  const cd = s.time < 0 ? String(Math.ceil(-s.time - 0.2) || "") : s.time < 1 ? "GO!" : "";
+  const cdText = r.finish !== null && s.phase !== "results" ? "FINISH!" : cd === "0" ? "" : cd;
+  if (cdText !== lastCount) {
+    lastCount = cdText;
+    $("countdown").textContent = cdText;
+    pulse($("countdown"));
+    if (cdText === "GO!") sound("go");
+    else if (/^\d$/.test(cdText)) sound("count");
+  }
+  if (s.winner && r.finish === null && s.finishDeadline !== null) $("feed").textContent = `완주 제한 ${Math.max(0, Math.ceil(s.finishDeadline - s.time))}초`;
+  // warnings
+  const incoming = s.hazards.find((h) => (h.type === "missile" || h.type === "waterfly") && h.target === myId);
+  $("warn").textContent = incoming ? (incoming.type === "missile" ? "⚠ 미사일 접근!" : "⚠ 물파리 접근!") : r.wrong ? "역주행!" : "";
+  $("warn").className = incoming ? "danger" : r.wrong ? "wrong" : "";
+  fx("boost", r.boost > 0);
+  fx("trap", r.trap > 0);
+  fx("ink", r.ink > 0);
+  fx("shrink", r.shrink > 0);
+  if (performance.now() > toastUntil) $("toast").textContent = "";
+  if (performance.now() > bannerUntil) $("banner").textContent = "";
+  if (engineOsc && engineGain && !muted) {
+    engineOsc.frequency.setTargetAtTime(48 + Math.abs(r.speed) * 3.4 + (r.boost ? 30 : 0), audio.currentTime, 0.1);
+    engineGain.gain.setTargetAtTime(r.finish !== null ? 0 : 0.014 + Math.abs(r.speed) * 0.001, audio.currentTime, 0.08);
+  }
+  if (s.phase === "results") results(s);
+}
+// events are processed every frame so item feedback is immediate
+function events(s) {
+  const r = s.racers.find((r) => r.id === myId);
+  if (!r) return;
+  for (const e of s.events || []) {
+    if (e.id <= seq) continue;
+    seq = e.id;
+    if (e.type === "lightning") flash();
+    if (e.player !== myId) continue;
+    const it = ITEMS[e.item];
+    switch (e.type) {
+      case "pickup":
+        if (e.gauge) toast(`🔥 드리프트 게이지 → 부스터!`, 1200);
+        else {
+          roulette = { slot: Math.max(0, r.items.length - 1), until: performance.now() + 520 };
+          setTimeout(() => toast(`${it.icon} ${it.name} · ${it.tip}`, 1500), 520);
+        }
+        sound("pickup");
+        break;
+      case "use":
+        toast(`${it.icon} ${it.name}!`, 900);
+        sound("use");
+        break;
+      case "noitem": {
+        const el = $("slot" + (e.slot || 0));
+        el.classList.add("empty-press");
+        setTimeout(() => el.classList.remove("empty-press"), 250);
+        sound("noitem");
+        break;
+      }
+      case "hit": {
+        const msg = { spin: "바나나 스핀!", launch: "미사일 피격!", trap: "물방울에 갇힘! ←→ 연타로 탈출", shrink: "번개! 축소·감속", ink: "먹구름! 시야 가림" }[e.kind];
+        toast(msg, 1400, "bad");
+        sound(e.kind === "trap" ? "splash" : "explode");
+        if (e.kind === "shrink") flash();
+        break;
+      }
+      case "block":
+        toast("🛡 실드 방어 성공!", 1100);
+        break;
+      case "escape":
+        toast("탈출!", 700);
+        sound("splash");
+        break;
+      case "instant":
+        toast("순간 부스터!", 700, "blue");
+        sound("instant");
+        break;
+      case "startboost":
+        toast("출발 부스터!", 1100, "blue");
+        sound("instant");
+        break;
+      case "pad":
+        sound("pad");
+        break;
+      case "jump":
+        sound("jump");
+        break;
+      case "land":
+        sound("land");
+        break;
+      case "fall":
+        toast("추락!", 1000, "bad");
+        break;
+      case "lap":
+        banner(e.final ? "FINAL LAP!" : `LAP ${e.lap}`);
+        break;
+      case "finish":
+        toast(`${r.rank}위 완주!`, 3500);
+        sound("finish");
+        break;
+    }
+  }
+}
+function flash() {
+  document.body.classList.remove("fx-flash");
+  void document.body.offsetWidth;
+  document.body.classList.add("fx-flash");
+  flashT = performance.now();
+}
+function results(s) {
+  if (mode === "results") return;
+  view("results");
+  if (engineGain) engineGain.gain.value = 0;
+  const r = s.racers.find((r) => r.id === myId);
+  $("resultTitle").textContent = s.winner === myId ? "VICTORY!" : r?.finish !== null ? `${r?.rank}위 FINISH` : "TIME OUT";
+  $("resultList").replaceChildren();
+  for (const p of [...s.racers].sort((a, b) => a.rank - b.rank)) {
+    const row = document.createElement("div");
+    row.className = "result-row" + (p.id === myId ? " me" : "");
+    const rank = document.createElement("strong");
+    rank.textContent = p.rank;
+    const dot = document.createElement("i");
+    dot.style.background = hex(p.color);
+    const name = document.createElement("span");
+    name.textContent = p.name + (p.ai ? " (AI)" : "");
+    const tm = document.createElement("span");
+    tm.textContent = time(p.finish);
+    row.append(rank, dot, name, tm);
+    $("resultList").append(row);
+  }
+}
+
+// ------------------------------------------------------------------ loop
+// one simulation / networking step (runs from rAF, or from a worker timer when the host's tab is hidden)
+function simulate(dt) {
+  if (mode !== "race" || !game) return;
+  readInput();
+  if (local) {
+    acc += dt;
+    while (acc >= 1 / 60) {
+      setInput(local, myId, input);
+      step(local, 1 / 60);
+      acc -= 1 / 60;
+    }
+    game = snapshot(local);
+    if (isHost()) p2p.tick(game, dt);
+  } else if (isGuest()) {
+    const cmd = input.use + input.use2 + input.reset;
+    p2p.input({ ...input }, dt, cmd !== simulate.lastCmd);
+    simulate.lastCmd = cmd;
+  } else if (net) {
+    sendClock += dt;
+    // send immediately when a command key was pressed, otherwise ~15 Hz
+    const cmd = input.use + input.use2 + input.reset;
+    if ((sendClock >= 0.065 || cmd !== simulate.lastCmd) && !inflight) {
+      simulate.lastCmd = cmd;
+      sendClock = 0;
+      inflight = true;
+      api("input", { ...auth(), input: { ...input } })
+        .catch(() => {})
+        .finally(() => (inflight = false));
+    }
+  }
+}
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = clamp((now - last) / 1000, 0, 0.1);
+  last = now;
+  if (!visual) return;
+  if (mode === "menu" || mode === "lobby") {
+    if (preview) visual.render(snapshot(preview), "local", true);
+    return;
+  }
+  if (!game) return;
+  if (mode === "race") {
+    simulate(dt);
+    events(game);
+    const me = game.racers.find((r) => r.id === myId);
+    if (me) slots(me);
+    hudClock += dt;
+    if (hudClock > 0.066) {
+      hudClock = 0;
+      hud(game);
+    }
+  }
+  visual.render(game, myId, false);
+}
+// browsers pause requestAnimationFrame in background tabs — the host keeps the race alive with a worker timer
+try {
+  const ticker = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 16)"], { type: "text/javascript" })));
+  ticker.onmessage = () => {
+    if (!document.hidden || !isHost() || mode !== "race") return;
+    const now = performance.now();
+    simulate(clamp((now - last) / 1000, 0, 0.1));
+    last = now;
+  };
+} catch {}
+async function setupOnline() {
+  const room = (params.get("room") || "").toUpperCase();
+  if (/^[A-Z0-9]{6}$/.test(room)) $("roomcode").value = room;
+  if (db) onlineMode = "p2p";
+  else {
+    try {
+      const j = await (await fetch("api/health", { cache: "no-store" })).json();
+      if (j.ok) onlineMode = "server";
+    } catch {}
+  }
+  for (const id of ["create", "join", "roomcode"]) $(id).disabled = !onlineMode;
+  if (!onlineMode) report("온라인 대전: public/firebase-config.js 에 Firebase 주소를 넣으면 켜집니다 (README 참고). 지금은 AI 레이스만 가능.");
+  else if (room) report(`초대 코드 ${room} — 이름을 확인하고 '입장'을 누르세요.`);
+}
+// test hook: http://localhost:8787/?debug
+if (new URLSearchParams(location.search).has("debug"))
+  window.tk = {
+    get local() { return local; },
+    get game() { return game; },
+    input,
+    step,
+  };
+try {
+  visual = await createVisual($("world"), $("quality").value);
+  $("engine").textContent = engineLabel();
+  show("fallback", visual.kind !== "3D");
+  menuMap(selected);
+  $("boot").remove();
+  setupOnline();
+  requestAnimationFrame(loop);
+} catch (e) {
+  $("boot").textContent = "엔진 초기화 실패: " + e.message;
+  console.error(e);
+}

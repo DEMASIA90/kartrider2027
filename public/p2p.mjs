@@ -1,0 +1,439 @@
+// TURBO KART — serverless online play.
+// The host's browser runs the race (same code as solo) and talks to every guest over WebRTC DataChannels.
+// Firebase Realtime Database is only used as a tiny "signaling" mailbox (room code, offer/answer),
+// through its REST API — no Firebase SDK needed.
+//
+//  rooms/{CODE}/info            { map, laps, count, difficulty, host, state: "lobby"|"racing", n, created }
+//  rooms/{CODE}/joins/{gid}     { name, t }                       ← guest knocks
+//  rooms/{CODE}/signal/{gid}    { offer, answer, reject }         ← SDP exchange (non-trickle ICE)
+
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const makeCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+const makeId = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+const SEND_HZ = 15;
+const ROOM_TTL = 6 * 3600 * 1000;
+
+// ------------------------------------------------------------ Realtime Database (REST + SSE streaming)
+export class RTDB {
+  constructor(url) {
+    this.url = String(url || "").replace(/\/+$/, "");
+  }
+  u(path) {
+    return `${this.url}/${path}.json`;
+  }
+  async req(method, path, body, keepalive = false) {
+    const r = await fetch(this.u(path), {
+      method,
+      keepalive,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!r.ok) throw Error(`Firebase ${method} ${r.status}`);
+    return r.json();
+  }
+  get(path) {
+    return this.req("GET", path);
+  }
+  put(path, v) {
+    return this.req("PUT", path, v);
+  }
+  patch(path, v) {
+    return this.req("PATCH", path, v);
+  }
+  del(path, keepalive = false) {
+    return this.req("DELETE", path, undefined, keepalive).catch(() => null);
+  }
+  /** keeps a local mirror of `path` and calls cb(mirror) on every change. returns close() */
+  listen(path, cb) {
+    let data = null;
+    const set = (p, d) => {
+      const keys = p.split("/").filter(Boolean);
+      if (!keys.length) {
+        data = d;
+        return;
+      }
+      if (data === null || typeof data !== "object") data = {};
+      let o = data;
+      for (let i = 0; i < keys.length - 1; i++) {
+        if (o[keys[i]] === null || typeof o[keys[i]] !== "object") o[keys[i]] = {};
+        o = o[keys[i]];
+      }
+      const last = keys.at(-1);
+      if (d === null) delete o[last];
+      else o[last] = d;
+    };
+    const es = new EventSource(this.u(path));
+    es.addEventListener("put", (e) => {
+      const m = JSON.parse(e.data);
+      set(m.path, m.data);
+      cb(data);
+    });
+    es.addEventListener("patch", (e) => {
+      const m = JSON.parse(e.data);
+      for (const [k, v] of Object.entries(m.data || {})) set(`${m.path}/${k}`, v);
+      cb(data);
+    });
+    es.addEventListener("cancel", () => es.close());
+    return () => es.close();
+  }
+}
+
+function iceDone(pc, ms = 3500) {
+  return new Promise((res) => {
+    if (pc.iceGatheringState === "complete") return res();
+    const t = setTimeout(res, ms);
+    pc.addEventListener("icegatheringstatechange", () => {
+      if (pc.iceGatheringState === "complete") {
+        clearTimeout(t);
+        res();
+      }
+    });
+  });
+}
+const send = (ch, msg) => {
+  if (ch && ch.readyState === "open") ch.send(typeof msg === "string" ? msg : JSON.stringify(msg));
+};
+
+// ------------------------------------------------------------ compact snapshot (≈1 KB)
+const NUM = ["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed", "boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "charge", "instant", "fall"];
+const r2 = (v) => Math.round(v * 100) / 100;
+const roundAll = (_, v) => (typeof v === "number" ? r2(v) : v);
+export function encodeSnap(s) {
+  return {
+    t: "s",
+    time: r2(s.time),
+    phase: s.phase,
+    winner: s.winner,
+    fd: s.finishDeadline,
+    b: s.boxes.map((b) => Math.round(b.cd * 10) / 10),
+    h: s.hazards,
+    r: s.racers.map((r) => [
+      ...NUM.map((k) => r2(r[k] || 0)),
+      (r.air ? 1 : 0) | (r.drift ? 2 : 0) | (r.wrong ? 4 : 0) | (r.ai ? 8 : 0),
+      r.boostKind || "",
+      r.magnetTarget || "",
+      r.items,
+      r.rank,
+      r.lap,
+      r.finish === null ? -1 : r2(r.finish),
+    ]),
+  };
+}
+export function decodeSnap(m, base) {
+  // base: last full snapshot (static racer fields: id, name, color …)
+  const racers = m.r.map((a, i) => {
+    const r = { ...base.racers[i] };
+    NUM.forEach((k, j) => (r[k] = a[j]));
+    let j = NUM.length;
+    const f = a[j++];
+    r.air = !!(f & 1);
+    r.drift = !!(f & 2);
+    r.wrong = !!(f & 4);
+    r.ai = !!(f & 8);
+    r.boostKind = a[j++];
+    r.magnetTarget = a[j++] || null;
+    r.items = a[j++];
+    r.rank = a[j++];
+    r.lap = a[j++];
+    r.finish = a[j] < 0 ? null : a[j];
+    return r;
+  });
+  return {
+    ...base,
+    time: m.time,
+    phase: m.phase,
+    winner: m.winner,
+    finishDeadline: m.fd,
+    boxes: m.b.map((cd, id) => ({ id, cd })),
+    hazards: m.h,
+    racers,
+  };
+}
+
+// ------------------------------------------------------------ HOST
+export class P2PHost {
+  constructor({ db, ice, name, cfg, on }) {
+    this.db = db;
+    this.ice = ice;
+    this.name = name;
+    this.cfg = cfg; // { map, laps, count, difficulty }
+    this.on = on; // { lobby(list), input(gid, input), left(gid), status(msg) }
+    this.id = "h-" + makeId();
+    this.peers = new Map();
+    this.state = "lobby";
+    this.sendClock = 0;
+    this.lastEv = 0;
+  }
+  async open() {
+    for (let i = 0; i < 5; i++) {
+      const code = makeCode();
+      const exists = await this.db.get(`rooms/${code}/info`);
+      if (exists && Date.now() - (exists.created || 0) < ROOM_TTL) continue;
+      this.code = code;
+      break;
+    }
+    if (!this.code) throw Error("방 코드를 만들 수 없습니다");
+    await this.db.put(`rooms/${this.code}`, { info: this.info() });
+    this.stopJoins = this.db.listen(`rooms/${this.code}/joins`, (d) => this.onJoins(d || {}));
+    this.unload = () => this.db.del(`rooms/${this.code}`, true);
+    addEventListener("pagehide", this.unload);
+    this.emitLobby();
+    return this.code;
+  }
+  info() {
+    return { ...this.cfg, host: this.name, state: this.state, n: 1 + this.connected().length, created: { ".sv": "timestamp" } };
+  }
+  connected() {
+    return [...this.peers.values()].filter((p) => p.open);
+  }
+  players() {
+    return [{ id: this.id, name: this.name, online: true }, ...[...this.peers.values()].map((p) => ({ id: p.id, name: p.name, online: p.open }))];
+  }
+  emitLobby() {
+    const list = this.players();
+    this.on.lobby(list);
+    if (this.state === "lobby") for (const p of this.connected()) send(p.rel, { t: "lobby", players: list, cfg: this.cfg, host: this.id });
+    this.db.patch(`rooms/${this.code}/info`, { n: 1 + this.connected().length, state: this.state }).catch(() => {});
+  }
+  onJoins(joins) {
+    for (const [gid, j] of Object.entries(joins)) {
+      if (this.peers.has(gid) || !j || typeof j !== "object") continue;
+      if (this.state !== "lobby") {
+        this.db.put(`rooms/${this.code}/signal/${gid}/reject`, "started");
+        this.db.del(`rooms/${this.code}/joins/${gid}`);
+        continue;
+      }
+      if (this.peers.size + 1 >= this.cfg.count) {
+        this.db.put(`rooms/${this.code}/signal/${gid}/reject`, "full");
+        this.db.del(`rooms/${this.code}/joins/${gid}`);
+        continue;
+      }
+      this.connect(gid, String(j.name || "GUEST").slice(0, 16));
+    }
+  }
+  async connect(gid, name) {
+    const pc = new RTCPeerConnection({ iceServers: this.ice });
+    const p = { id: gid, name, pc, open: false, rel: pc.createDataChannel("rel", { ordered: true }), fast: pc.createDataChannel("fast", { ordered: false, maxRetransmits: 0 }) };
+    this.peers.set(gid, p);
+    this.on.status?.(`${name} 연결 중…`);
+    const onMsg = (e) => {
+      let m;
+      try {
+        m = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      if (m.t === "in") this.on.input(gid, m.i);
+      else if (m.t === "leave") this.drop(gid);
+    };
+    p.rel.onmessage = p.fast.onmessage = onMsg;
+    p.rel.onopen = () => {
+      p.open = true;
+      this.on.status?.(`${name} 입장`);
+      send(p.rel, { t: "hello", you: gid });
+      this.emitLobby();
+      this.db.del(`rooms/${this.code}/signal/${gid}`);
+      this.db.del(`rooms/${this.code}/joins/${gid}`);
+      if (this.state === "racing" && this.startMsg) send(p.rel, this.startMsg);
+    };
+    pc.onconnectionstatechange = () => {
+      if (["failed", "closed"].includes(pc.connectionState)) this.drop(gid);
+    };
+    p.timeout = setTimeout(() => {
+      if (!p.open) {
+        this.on.status?.(`${name} 연결 실패 (네트워크가 P2P를 막고 있을 수 있음)`);
+        this.drop(gid);
+      }
+    }, 20000);
+    try {
+      await pc.setLocalDescription(await pc.createOffer());
+      await iceDone(pc);
+      await this.db.put(`rooms/${this.code}/signal/${gid}/offer`, { type: "offer", sdp: pc.localDescription.sdp });
+      p.stopSig = this.db.listen(`rooms/${this.code}/signal/${gid}/answer`, async (a) => {
+        if (!a || !a.sdp || pc.remoteDescription) return;
+        p.stopSig?.();
+        await pc.setRemoteDescription({ type: "answer", sdp: a.sdp });
+      });
+    } catch (e) {
+      console.warn(e);
+      this.drop(gid);
+    }
+  }
+  drop(gid) {
+    const p = this.peers.get(gid);
+    if (!p) return;
+    this.peers.delete(gid);
+    clearTimeout(p.timeout);
+    p.stopSig?.();
+    try {
+      p.pc.close();
+    } catch {}
+    this.db.del(`rooms/${this.code}/signal/${gid}`);
+    this.db.del(`rooms/${this.code}/joins/${gid}`);
+    if (p.open) this.on.left(gid, p.name);
+    this.emitLobby();
+  }
+  humans() {
+    return [{ id: this.id, name: this.name }, ...this.connected().map((p) => ({ id: p.id, name: p.name }))];
+  }
+  start(snap) {
+    this.state = "racing";
+    this.sentFinal = false;
+    this.lastEv = snap.events?.length ? snap.events.at(-1).id : 0;
+    const { events, ...full } = snap;
+    this.startMsg = JSON.stringify({ t: "start", snap: full }, roundAll);
+    for (const p of this.connected()) send(p.rel, this.startMsg);
+    this.emitLobby();
+  }
+  /** call every frame with the latest snapshot */
+  tick(snap, dt) {
+    const ev = (snap.events || []).filter((e) => e.id > this.lastEv);
+    if (ev.length) {
+      this.lastEv = ev.at(-1).id;
+      const msg = JSON.stringify({ t: "ev", e: ev }, roundAll);
+      for (const p of this.connected()) send(p.rel, msg);
+    }
+    this.sendClock += dt;
+    const final = snap.phase === "results";
+    if (this.sendClock < 1 / SEND_HZ && !final) return;
+    this.sendClock = 0;
+    const msg = JSON.stringify(encodeSnap(snap), roundAll);
+    if (final) {
+      if (this.sentFinal) return;
+      this.sentFinal = true;
+      for (const p of this.connected()) send(p.rel, msg);
+      return;
+    }
+    for (const p of this.connected()) if (p.fast.bufferedAmount < 65536) send(p.fast, msg);
+  }
+  toLobby() {
+    this.state = "lobby";
+    this.startMsg = null;
+    this.emitLobby();
+  }
+  close() {
+    for (const p of this.connected()) send(p.rel, { t: "bye" });
+    for (const gid of [...this.peers.keys()]) this.drop(gid);
+    this.stopJoins?.();
+    removeEventListener("pagehide", this.unload);
+    return this.db.del(`rooms/${this.code}`);
+  }
+}
+
+// ------------------------------------------------------------ GUEST
+export class P2PGuest {
+  constructor({ db, ice, name, on }) {
+    this.db = db;
+    this.ice = ice;
+    this.name = name;
+    this.on = on; // { lobby(list, cfg, hostId), start(snap), snap(snap), events(list), bye(msg), status(msg) }
+    this.id = "g-" + makeId();
+    this.base = null;
+    this.inClock = 0;
+  }
+  async join(code) {
+    this.code = code;
+    const info = await this.db.get(`rooms/${code}/info`);
+    if (!info || Date.now() - (info.created || 0) > ROOM_TTL) throw Error("방을 찾을 수 없습니다. 코드를 확인하세요.");
+    if (info.state !== "lobby") throw Error("이미 레이스가 시작된 방입니다.");
+    if (info.n >= info.count) throw Error("방이 가득 찼습니다.");
+    this.cfg = info;
+    await this.db.put(`rooms/${code}/joins/${this.id}`, { name: this.name, t: { ".sv": "timestamp" } });
+    this.unload = () => {
+      this.db.del(`rooms/${this.code}/joins/${this.id}`, true);
+      send(this.rel, { t: "leave" });
+    };
+    addEventListener("pagehide", this.unload);
+    return new Promise((resolve, reject) => {
+      const fail = (msg) => {
+        this.close(false);
+        reject(Error(msg));
+      };
+      const timer = setTimeout(() => fail("연결 시간 초과 — 방장이 없거나 네트워크가 P2P 연결을 막고 있습니다."), 25000);
+      this.stopSig = this.db.listen(`rooms/${code}/signal/${this.id}`, async (s) => {
+        if (!s) return;
+        if (s.reject) {
+          clearTimeout(timer);
+          return fail(s.reject === "full" ? "방이 가득 찼습니다." : "이미 레이스가 시작된 방입니다.");
+        }
+        if (!s.offer || this.pc) return;
+        const pc = (this.pc = new RTCPeerConnection({ iceServers: this.ice }));
+        pc.ondatachannel = (e) => {
+          const ch = e.channel;
+          this[ch.label] = ch;
+          ch.onmessage = (ev) => this.onMsg(ev.data);
+          if (ch.label === "rel")
+            ch.onopen = () => {
+              clearTimeout(timer);
+              this.stopSig?.();
+              resolve();
+            };
+          ch.onclose = () => this.lost();
+        };
+        pc.onconnectionstatechange = () => {
+          if (["failed", "closed"].includes(pc.connectionState)) this.lost();
+        };
+        try {
+          await pc.setRemoteDescription({ type: "offer", sdp: s.offer.sdp });
+          await pc.setLocalDescription(await pc.createAnswer());
+          await iceDone(pc);
+          await this.db.put(`rooms/${code}/signal/${this.id}/answer`, { type: "answer", sdp: pc.localDescription.sdp });
+        } catch (e) {
+          clearTimeout(timer);
+          fail("WebRTC 연결 실패: " + e.message);
+        }
+      });
+    });
+  }
+  onMsg(data) {
+    let m;
+    try {
+      m = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (m.t === "hello") this.id = m.you;
+    else if (m.t === "lobby") {
+      this.base = null;
+      this.on.lobby(m.players, m.cfg, m.host);
+    } else if (m.t === "start") {
+      this.base = { ...m.snap, events: [] };
+      this.on.start(this.base);
+    } else if (m.t === "s" && this.base) {
+      const snap = decodeSnap(m, this.base);
+      this.base = { ...snap, events: this.base.events };
+      this.on.snap(this.base);
+    } else if (m.t === "ev" && this.base) {
+      this.base.events.push(...m.e);
+      if (this.base.events.length > 160) this.base.events.splice(0, this.base.events.length - 160);
+      this.on.snap(this.base);
+    } else if (m.t === "bye") this.lost("방장이 방을 닫았습니다.");
+  }
+  lost(msg = "방장과의 연결이 끊어졌습니다.") {
+    if (this.closed) return;
+    this.closed = true;
+    this.on.bye(msg);
+    this.close(false);
+  }
+  /** inputs: unreliable channel ~30 Hz; command presses (item/reset) also over the reliable channel */
+  input(i, dt, cmdChanged) {
+    this.inClock += dt;
+    if (cmdChanged) send(this.rel, { t: "in", i });
+    if (this.inClock >= 1 / 30) {
+      this.inClock = 0;
+      send(this.fast || this.rel, { t: "in", i });
+    }
+  }
+  close(notify = true) {
+    this.closed = true;
+    if (notify) send(this.rel, { t: "leave" });
+    this.stopSig?.();
+    removeEventListener("pagehide", this.unload);
+    this.db.del(`rooms/${this.code}/joins/${this.id}`);
+    setTimeout(() => {
+      try {
+        this.pc?.close();
+      } catch {}
+    }, 100);
+  }
+}
