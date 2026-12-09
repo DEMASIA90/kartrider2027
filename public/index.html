@@ -18,7 +18,7 @@
       #bootRetry[hidden] { display:none; }
       #boot:not([hidden]) ~ #brand { visibility:hidden; }
     </style>
-    <link rel="manifest" href="./manifest.webmanifest?v=0.8.0" />
+    <link rel="manifest" href="./manifest.webmanifest?v=0.9.0" />
     <meta name="theme-color" content="#101723" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,7 +26,7 @@
     <meta name="apple-mobile-web-app-title" content="TURBO KART" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" href="./icons/icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=0.8.0" />
+    <link rel="stylesheet" href="./style.css?v=0.9.0" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&amp;family=Noto+Sans+KR:wght@400;600;800&amp;display=swap" media="print" onload="this.media='all'" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -43,7 +43,7 @@
     </div>
     <div id="boot" role="status" aria-live="polite">TURBO KART <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
     <header id="brand">
-      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.8</span><button id="orientation" class="orientation-btn" type="button" aria-label="화면 모드 전환">세로 모드 ↔</button>
+      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.9</span><button id="orientation" class="orientation-btn" type="button" aria-label="화면 모드 전환">세로 모드 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
@@ -86,6 +86,10 @@
           >
         </div>
         <div class="selector-row"><button id="kartBtn" class="map-btn"><canvas id="selectedKartThumb" width="320" height="180"></canvas><span><small>카트 선택</small><b id="selectedKartName">스프린트</b></span><i>▸</i></button><button id="mapBtn" class="map-btn"><canvas width="110" height="76"></canvas><span><small>맵 선택</small><b></b></span><i>▸</i></button></div>
+        <div class="audio-settings" aria-label="사운드 설정">
+          <div class="audio-head"><button id="menuSound" type="button" aria-pressed="true">소리 ON</button><small id="audioState" aria-live="polite">첫 터치로 소리 시작</small></div>
+          <div class="audio-sliders"><label for="musicVolume"><span>배경음악 <b id="musicVolumeValue">52%</b></span><input id="musicVolume" type="range" min="0" max="100" value="52" /></label><label for="sfxVolume"><span>효과음 <b id="sfxVolumeValue">80%</b></span><input id="sfxVolume" type="range" min="0" max="100" value="80" /></label></div>
+        </div>
         </div>
         <div class="mm-actions">
         <button id="solo" class="primary">AI 레이스 시작 <span>▶</span></button>
@@ -128,7 +132,7 @@
         <strong id="timer">00:00.00</strong>
       </div>
       <div class="right-tools">
-        <button id="raceOrientation" title="가로·세로 화면 전환" aria-label="화면 모드 전환">↔</button><button id="resetKart" title="트랙 복귀 (R)">↻</button><button id="sound" title="사운드">♫</button
+        <button id="raceOrientation" title="가로·세로 화면 전환" aria-label="화면 모드 전환">↔</button><button id="resetKart" title="트랙 복귀 (R)">↻</button><button id="sound" title="사운드" aria-label="전체 소리 켜기 또는 끄기" aria-pressed="true">♪</button
         ><button id="exit" title="나가기">×</button>
       </div>
       <div class="mini">
@@ -217,7 +221,7 @@
         window.tkBootFailure = function (error) {
           if (!document.getElementById("boot")) return;
           console.error("TURBO KART startup:", error);
-          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.8)";
+          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.9)";
           retry.hidden = false;
           // One automatic retry, never an endless refresh loop. Do not erase offline assets automatically.
           if (navigator.onLine !== false && !params.has("tk-retry")) recover(false);
@@ -232,7 +236,7 @@
       })();
     </script>
     <script type="module">
-      import("./app.mjs?v=0.8.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
+      import("./app.mjs?v=0.9.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
     </script>
   </body>
 </html>

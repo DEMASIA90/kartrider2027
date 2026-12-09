@@ -1,9 +1,10 @@
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.8.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs?v=0.8.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.8.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.8.0";
-import { NetSync } from "./netsync.mjs?v=0.8.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.8.0";
+import { KartAudio } from "./audio.mjs?v=0.9.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.9.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs?v=0.9.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.9.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.9.0";
+import { NetSync } from "./netsync.mjs?v=0.9.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.9.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -26,11 +27,8 @@ let selected = "village",
   bannerUntil = 0,
   sendClock = 0,
   inflight = false,
-  muted = true,
-  audio,
-  engineOsc,
-  engineGain,
   lastCount = "",
+  lastAudioCount = "",
   roulette = null,
   sync = null,
   flashT = 0;
@@ -184,6 +182,30 @@ function readInput() {
 // Layout choice is local to each client; never affects race simulation.
 const pref = { get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}} };
 selectedKart = safeKart(pref.get('tk-kart'));
+// Audio starts enabled, but Web Audio must be unlocked by an actual user gesture.
+const readVolume = (k, fallback) => { const value=pref.get(k); return value===null||!Number.isFinite(Number(value))?fallback:clamp(Number(value),0,1); };
+const audio = new KartAudio({enabled:pref.get('tk-audio-enabled')!=='0',music:readVolume('tk-music',.52),sfx:readVolume('tk-sfx',.8),onChange:updateAudioUI});
+function updateAudioUI(){
+  const on=audio.enabled;
+  for(const id of ['sound','menuSound']){const b=$(id);b.textContent=id==='sound'?(on?'♪':'🔇'):(on?'소리 ON':'소리 OFF');b.setAttribute('aria-pressed',String(on));b.title=on?'전체 소리 끄기':'전체 소리 켜기';}
+  $('audioState').textContent=!audio.Context?'이 브라우저는 오디오를 지원하지 않습니다.':!on?'음소거 중':audio.ready()?'사운드 활성화':'첫 터치로 소리 시작';
+}
+function toggleSound(){ audio.setEnabled(!audio.enabled);pref.set('tk-audio-enabled',audio.enabled?'1':'0');updateAudioUI(); }
+for(const id of ['sound','menuSound'])$(id).onclick=toggleSound;
+for(const [id,kind,key] of [['musicVolume','music','tk-music'],['sfxVolume','sfx','tk-sfx']]){
+  const el=$(id);el.value=Math.round(audio[kind]*100);$(id+'Value').textContent=el.value+'%';
+  el.addEventListener('input',()=>{audio.setVolume(kind,Number(el.value)/100);pref.set(key,String(audio[kind]));$(id+'Value').textContent=el.value+'%';});
+}
+// pointerup / touchend / click / keydown cover desktop, Safari and mobile browsers.
+// Keep listeners: interrupted iOS contexts can be reactivated by the next gesture.
+const unlockAudio=e=>{if(e.isTrusted&&audio.enabled&&!audio.ready())audio.unlock();};
+for(const event of ['pointerup','touchend','click','keydown'])document.addEventListener(event,unlockAudio,{capture:true,passive:true});
+document.addEventListener('click',e=>{if(mode!=='race'&&e.target.closest?.('button')&&!e.target.closest('#menuSound'))audio.effect('ui');});
+document.addEventListener('visibilitychange',()=>audio.setHidden(document.hidden));
+window.addEventListener('pagehide',()=>audio.setHidden(true));
+window.addEventListener('pageshow',()=>audio.setHidden(document.hidden));
+updateAudioUI();
+
 let screenMode = 'portrait'; // Every launch starts portrait, regardless of saved legacy preference.
 function applyOrientation() {
   document.body.dataset.orientation=screenMode;
@@ -281,8 +303,8 @@ $("quality").onchange = () => {
 
 
 function view(next) {
-  if (next !== "race" && engineGain) engineGain.gain.value = 0;
   mode = next;
+  audio.setScene(next, next === "race" ? game?.map : "village");
   show("menu", next === "menu");
   show("lobby", next === "lobby");
   show("hud", next === "race");
@@ -302,7 +324,7 @@ function begin(s, id, kind, source) {
   toastUntil = bannerUntil = 0;
   input.use = input.use2 = input.swap = input.reset = 0;
   acc = 0;
-  lastCount = "";
+  lastCount = lastAudioCount = "";
   setMap(s.map, source);
   view("race");
   $("mapTitle").textContent = track.en;
@@ -629,54 +651,7 @@ function banner(t, ms = 1600) {
   pulse($("banner"));
   bannerUntil = performance.now() + ms;
 }
-function sound(type) {
-  if (muted || !audio) return;
-  const o = audio.createOscillator(),
-    g = audio.createGain(),
-    t = audio.currentTime;
-  const spec = {
-    pickup: ["sine", 720, 1300, 0.06],
-    use: ["triangle", 420, 200, 0.06],
-    explode: ["sawtooth", 110, 40, 0.08],
-    finish: ["sine", 880, 1320, 0.07],
-    pad: ["square", 300, 900, 0.035],
-    jump: ["triangle", 260, 620, 0.05],
-    land: ["sine", 140, 60, 0.07],
-    instant: ["square", 500, 1400, 0.03],
-    count: ["sine", 560, 560, 0.06],
-    go: ["sine", 1040, 1040, 0.07],
-    splash: ["sine", 900, 200, 0.05],
-    noitem: ["square", 160, 140, 0.03],
-  }[type] || ["sine", 390, 190, 0.05];
-  o.type = spec[0];
-  o.frequency.setValueAtTime(spec[1], t);
-  o.frequency.exponentialRampToValueAtTime(spec[2], t + 0.17);
-  g.gain.setValueAtTime(spec[3], t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
-  o.connect(g).connect(audio.destination);
-  o.start();
-  o.stop(t + 0.27);
-}
-$("sound").onclick = async () => {
-  muted = !muted;
-  $("sound").textContent = muted ? "♫" : "♪";
-  if (!muted) {
-    try {
-      if (!audio) {
-        audio = new (window.AudioContext || window.webkitAudioContext)();
-        engineOsc = audio.createOscillator();
-        engineGain = audio.createGain();
-        engineOsc.type = "triangle";
-        engineGain.gain.value = 0;
-        engineOsc.connect(engineGain).connect(audio.destination);
-        engineOsc.start();
-      }
-      await audio.resume();
-    } catch {
-      muted = true;
-    }
-  } else if (engineGain) engineGain.gain.value = 0;
-};
+function sound(type, volume=1) { return audio.effect(type, volume); }
 const driftBtn = document.querySelector('#touch [data-key="drift"]');
 const touchItemBtn = [document.querySelector('#touch [data-key="use"]'), document.querySelector('#touch [data-key="use2"]')];
 function setSlot(i, k, it) {
@@ -767,6 +742,9 @@ function hud(s) {
     lastCount = cdText;
     $("countdown").textContent = cdText;
     pulse($("countdown"));
+  }
+  if (cdText !== lastAudioCount && audio.ready()) {
+    lastAudioCount = cdText;
     if (cdText === "GO!") sound("go");
     else if (/^\d$/.test(cdText)) sound("count");
   }
@@ -781,10 +759,8 @@ function hud(s) {
   fx("shrink", r.shrink > 0);
   if (performance.now() > toastUntil) $("toast").textContent = "";
   if (performance.now() > bannerUntil) $("banner").textContent = "";
-  if (engineOsc && engineGain && !muted) {
-    engineOsc.frequency.setTargetAtTime(48 + Math.abs(r.speed) * 3.4 + (r.boost ? 30 : 0), audio.currentTime, 0.1);
-    engineGain.gain.setTargetAtTime(r.finish !== null ? 0 : 0.014 + Math.abs(r.speed) * 0.001, audio.currentTime, 0.08);
-  }
+  audio.setFinal(s.laps > 1 && s.time >= 0 && r.progress >= track.length * (s.laps - 1));
+  audio.drive(r, {active:mode==='race',gas:input.gas,warning:!!incoming,paused:!!(local&&!p2p&&confirmOpen())});
   if (s.phase === "results") results(s);
 }
 // events are processed every frame so item feedback is immediate
@@ -794,8 +770,20 @@ function events(s) {
   for (const e of s.events || []) {
     if (e.id <= seq) continue;
     seq = e.id;
+    if (s.time - e.t > 1.2) continue; // no stale effects after a background/network catch-up
     if (e.type === "lightning") flash();
-    if (e.player !== myId) continue;
+    if (e.player !== myId) {
+      // Nearby opponents and track effects; remote effects are quieter than the player's own.
+      const other=s.racers.find(p=>p.id===e.player), x=e.x??other?.x, z=e.z??other?.z;
+      const distance=Number.isFinite(x)&&Number.isFinite(z)?Math.hypot(r.x-x,r.z-z):Infinity;
+      const volume=.44*Math.max(0,1-distance/30);
+      if(volume>.035){
+        if(['wall','bump','boom','burst','boxbreak','pad','jump','land'].includes(e.type))sound(e.type==='boxbreak'?'pickup':e.type,volume);
+        else if(e.type==='use'&&['missile','waterbomb','waterfly','boost','shield'].includes(e.item))sound(e.item,volume);
+        else if(e.type==='hit')sound(e.kind==='trap'?'splash':e.kind==='spin'?'spin':'explode',volume);
+      }
+      continue;
+    }
     const it = ITEMS[e.item];
     switch (e.type) {
       case "pickup":
@@ -804,11 +792,11 @@ function events(s) {
           roulette = { slot: Math.max(0, r.items.length - 1), until: performance.now() + 520 };
           setTimeout(() => toast(`${it.icon} ${it.name} · ${it.tip}`, 1500), 520);
         }
-        sound("pickup");
+        sound(e.gauge ? "charge" : "pickup");
         break;
       case "use":
         toast(`${it.icon} ${it.name}!`, 900);
-        sound("use");
+        sound(e.item);
         break;
       case "noitem": {
         const el = $("slot" + (e.slot || 0));
@@ -820,12 +808,13 @@ function events(s) {
       case "hit": {
         const msg = { spin: "바나나 스핀!", launch: "미사일 피격!", trap: "물방울에 갇힘! ←→ 연타로 탈출", shrink: "번개! 축소·감속", ink: "먹구름! 시야 가림" }[e.kind];
         toast(msg, 1400, "bad");
-        sound(e.kind === "trap" ? "splash" : "explode");
+        sound(({trap:"splash",spin:"spin",shrink:"lightning",ink:"cloud",launch:"explode"})[e.kind] || "explode");
         if (e.kind === "shrink") flash();
         break;
       }
       case "block":
         toast("🛡 실드 방어 성공!", 1100);
+        sound("block");
         break;
       case "escape":
         toast("탈출!", 700);
@@ -837,7 +826,7 @@ function events(s) {
         break;
       case "startboost":
         toast("출발 부스터!", 1100, "blue");
-        sound("instant");
+        sound("startboost");
         break;
       case "pad":
         sound("pad");
@@ -850,9 +839,14 @@ function events(s) {
         break;
       case "fall":
         toast("추락!", 1000, "bad");
+        sound("fall");
         break;
       case "lap":
         banner(e.final ? "FINAL LAP!" : `LAP ${e.lap}`);
+        sound(e.final ? "final" : "lap");
+        break;
+      case "wall": case "bump": case "respawn": case "reset": case "cloudhit": case "boxbreak":
+        sound(e.type === "cloudhit" ? "cloud" : e.type === "boxbreak" ? "pickup" : e.type);
         break;
       case "finish":
         toast(`${r.rank}위 완주!`, 3500);
@@ -870,7 +864,7 @@ function flash() {
 function results(s) {
   if (mode === "results") return;
   view("results");
-  if (engineGain) engineGain.gain.value = 0;
+  if (s.winner === myId) sound("victory");
   const r = s.racers.find((r) => r.id === myId);
   $("resultTitle").textContent = s.winner === myId ? "VICTORY!" : r?.finish !== null ? `${r?.rank}위 FINISH` : "TIME OUT";
   $("resultList").replaceChildren();

@@ -1,11 +1,11 @@
 {
   "name": "turbo-kart",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test.mjs && node test-startup.mjs",
+    "test": "node test.mjs && node test-startup.mjs && node test-audio.mjs",
     "deploy": "firebase deploy --only hosting,database"
   }
 }

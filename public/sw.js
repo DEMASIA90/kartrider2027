@@ -1,12 +1,12 @@
-// TURBO KART v0.8 — network-first, exact-version offline cache.
-const VERSION = '0.8.0';
-const CACHE = 'turbo-kart-v8-' + VERSION;
+// TURBO KART v0.9 — network-first, exact-version offline cache.
+const VERSION = '0.9.0';
+const CACHE = 'turbo-kart-v9-' + VERSION;
 const base = self.registration.scope;
 const abs = p => new URL(p, base).href;
 const versioned = p => abs(p + '?v=' + VERSION);
 const shell = versioned('index.html');
 const ASSETS = [
-  ...['style.css','app.mjs','core.mjs','karts.mjs','visual.mjs','p2p.mjs','netsync.mjs','firebase-config.js','manifest.webmanifest'].map(versioned),
+  ...['style.css','app.mjs','audio.mjs','core.mjs','karts.mjs','visual.mjs','p2p.mjs','netsync.mjs','firebase-config.js','manifest.webmanifest'].map(versioned),
   ...['icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png','icons/apple-touch-icon.png',
   'vendor/three.module.min.js','vendor/three.core.min.js',
   ...['EffectComposer','RenderPass','UnrealBloomPass','OutputPass','Pass','ShaderPass','MaskPass'].map(x=>'vendor/addons/postprocessing/'+x+'.js'),

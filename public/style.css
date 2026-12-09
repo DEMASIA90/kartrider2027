@@ -1613,3 +1613,16 @@ body[data-orientation="portrait"] .selector-row .map-btn small {letter-spacing:.
 body[data-orientation="portrait"] #banner {font-size:clamp(26px,9cqw,52px);}
 body[data-orientation="portrait"] #warn {font-size:15px;}
 body[data-orientation="portrait"] #feed {display:none;}
+
+/* v0.9: compact sound mixer, same control grid as menu. */
+.audio-settings {margin-top:9px;padding:8px 9px;border:1px solid #ffffff25;border-radius:8px;background:#091625b8;}
+.audio-head {display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:5px;}
+.audio-head button {flex:none;background:#20334a;border:1px solid #ffffff45;border-radius:6px;padding:5px 9px;min-height:28px;font-size:11px;font-weight:800;color:#dfff64;}
+.audio-head button[aria-pressed="false"] {color:#b4c2d0;}
+.audio-head small {font-size:10px;color:#afc3d4;text-align:right;line-height:1.15;}
+.audio-sliders {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;}
+.audio-sliders label {display:flex;flex-direction:column;gap:3px;margin:0;font-size:11px;min-width:0;color:#b7c8dc;letter-spacing:0;}
+.audio-sliders label span {display:flex;justify-content:space-between;gap:4px;}
+.audio-sliders b {font-variant-numeric:tabular-nums;color:#dfff64;font-weight:700;}
+.menu-main .audio-sliders input[type="range"] {display:block;width:100%;min-width:0;height:23px;margin:0;padding:0;border:0;background:transparent;appearance:auto;accent-color:#dfff64;touch-action:pan-y;}
+#sound[aria-pressed="false"] {opacity:.65;}

@@ -5,7 +5,7 @@ const read = f => fs.readFileSync(new URL(f, import.meta.url),'utf8');
 const html=read('./public/index.html'), app=read('./public/app.mjs');
 assert.match(html,/<body data-orientation="portrait">/);
 assert.match(html,/body\[data-orientation="portrait"\].*height:100vh/);
-assert.match(html,/import\("\.\/app\.mjs\?v=0\.8\.0"\)/);
+assert.match(html,/import\("\.\/app\.mjs\?v=0\.9\.0"\)/);
 assert.match(html,/updateViaCache: "none"/);
 assert.match(html,/bootRetry/);
 const elements={orientation:{},raceOrientation:{}};
@@ -17,7 +17,7 @@ elements.orientation.onclick(); assert.equal(document.body.dataset.orientation,'
 elements.raceOrientation.onclick(); assert.equal(document.body.dataset.orientation,'portrait');
 assert.ok(!orientation.includes('pref.set'));
 console.log('Initial portrait + runtime orientation toggle: PASS');
-const base='https://example.test/kart/', version='0.8.0', cacheName='turbo-kart-v8-'+version;
+const base='https://example.test/kart/', version='0.9.0', cacheName='turbo-kart-v9-'+version;
 const listeners={}, stores=new Map([['turbo-kart-v7',new Map()],['other-app',new Map()]]);
 const caches={keys:async()=>[...stores.keys()],delete:async k=>stores.delete(k),open:async k=>{if(!stores.has(k))stores.set(k,new Map());const m=stores.get(k);return {put:async(k,v)=>m.set(k,v),match:async k=>m.get(k)?.clone()};}};
 let mode='normal', fetched=[];
@@ -28,7 +28,7 @@ function request(url,mode='cors'){let task;listeners.fetch({request:{url,mode,me
 await fire('install'); await fire('activate');
 assert.ok(!stores.has('turbo-kart-v7'));assert.ok(stores.has('other-app'));
 const asset=base+'app.mjs?v='+version;
-assert.ok(stores.get(cacheName).has(asset));assert.ok(stores.get(cacheName).has(base+'index.html?v='+version));
+assert.ok(stores.get(cacheName).has(asset));assert.ok(stores.get(cacheName).has(base+'audio.mjs?v='+version));assert.ok(stores.get(cacheName).has(base+'index.html?v='+version));
 assert.ok(fetched.every(([,opts])=>opts.cache==='no-store'));
 assert.equal(request(base+'app.mjs?v=0.7.0'),undefined);
 assert.equal(request(base+'api/health'),undefined);
