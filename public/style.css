@@ -1214,3 +1214,278 @@ select:focus {
     display: none;
   }
 }
+
+/* ================= v0.6 ================= */
+/* --- menu: map button + room/online row --- */
+.map-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 10px;
+  background: #263a4d;
+  border: 2px solid #edff5066;
+  text-align: left;
+}
+.map-btn canvas {
+  width: 74px;
+  height: 50px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.map-btn span {
+  flex: 1;
+  min-width: 0;
+}
+.map-btn small {
+  display: block;
+  font: 700 11px "Barlow Condensed", Arial;
+  letter-spacing: 1.5px;
+  color: var(--lime);
+}
+.map-btn b {
+  display: block;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-btn i {
+  font-style: normal;
+  font-size: 22px;
+  color: var(--lime);
+}
+.online-btns {
+  display: flex;
+  gap: 8px;
+}
+.online-btns button {
+  flex: 1;
+}
+.join input {
+  margin-top: 8px;
+}
+.install {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #1f6feb;
+  font-weight: 800;
+}
+/* --- map picker pop-up --- */
+#mapPicker {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  background: #050b16c8;
+  padding: 10px;
+}
+.picker-box {
+  width: min(980px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  background: #101d30f5;
+  border: 1px solid #ffffff30;
+  border-radius: 16px;
+  padding: 12px 14px 14px;
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+.picker-head button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #263a4d;
+  font-size: 16px;
+}
+#mapGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+#mapGrid .map-card {
+  margin: 0;
+  height: auto;
+  min-height: 78px;
+  padding: 7px;
+}
+#mapGrid .map-card canvas {
+  width: 86px;
+  height: 60px;
+}
+/* --- install banner --- */
+#installTip {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 94vw;
+  padding: 8px 10px 8px 14px;
+  border-radius: 12px;
+  background: #13253cf2;
+  border: 1px solid #edff5088;
+  box-shadow: 0 8px 30px #0008;
+  font-size: 13px;
+}
+#installTip.hidden {
+  display: none !important;
+}
+#installTip button {
+  border-radius: 8px;
+  padding: 7px 12px;
+  background: #263a4d;
+  font-weight: 800;
+}
+#installGo {
+  background: var(--lime) !important;
+  color: #18251e;
+}
+.racing #installTip {
+  display: none;
+}
+
+/* --- phone: compact menu (no scrolling), pop-up map picker --- */
+@media (max-width: 900px), (max-height: 560px) {
+  .menu-maps {
+    display: none;
+  }
+  .menu {
+    inset: 44px 8px 8px;
+    justify-content: center;
+    align-items: safe center;
+  }
+  .menu-main {
+    width: min(760px, 100%);
+    padding: 12px 14px;
+  }
+}
+@media (max-height: 560px) and (min-width: 560px) {
+  .menu-main {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    column-gap: 14px;
+  }
+  .menu-main > .eyebrow,
+  .menu-main > h1,
+  .menu-main > p {
+    display: none;
+  }
+  .mm-fields .field-row {
+    margin: 0 0 6px;
+  }
+  .mm-fields input,
+  .mm-fields select {
+    padding: 6px 8px;
+    margin-top: 2px;
+  }
+  .mm-actions .primary,
+  .mm-actions .secondary {
+    padding: 9px 12px;
+    margin-top: 6px;
+  }
+  .mm-actions .join input {
+    padding: 8px 10px;
+    margin-top: 6px;
+  }
+  #notice {
+    margin-top: 6px;
+    font-size: 11px;
+  }
+  #brand {
+    top: 8px;
+  }
+}
+@media (max-width: 559px) {
+  .menu-main > h1 {
+    font-size: 40px;
+    margin: 4px 0;
+  }
+  .menu-main > p {
+    display: none;
+  }
+}
+
+/* --- phone race controls: ITEM1 · ITEM2 · DRIFT in one row (left thumb), fixed stick (right thumb) --- */
+#touch .touch-left {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 0 0 18px 16px;
+}
+#touch .touch-left button,
+#touch .touch-left button.item {
+  width: 70px;
+  height: 70px;
+  margin: 0;
+  border-radius: 50%;
+  display: grid;
+  place-content: center;
+  font: 800 13px "Barlow Condensed", Arial;
+  letter-spacing: 0.5px;
+  line-height: 1;
+}
+#touch .touch-left button.item {
+  background: #1a3150d6;
+  border: 2px solid #ffffff70;
+}
+#touch .touch-left button.item span {
+  font-size: 28px;
+  line-height: 1;
+}
+#touch .touch-left button.item small {
+  font-size: 9px;
+  opacity: 0.8;
+  margin-top: 2px;
+}
+#touch .touch-left button.item.full-slot {
+  border-color: #edff50;
+  box-shadow: 0 0 14px #edff5055;
+}
+/* drift gauge = ring around the DRIFT button */
+#touch [data-key="drift"] {
+  --g: 0;
+  border: 0 !important;
+  background:
+    radial-gradient(circle, #24507ae6 0 60%, transparent 61%),
+    conic-gradient(#6ff2ff calc(var(--g) * 1turn), #ffffff30 0);
+}
+#touch [data-key="drift"].full {
+  box-shadow: 0 0 18px #6ff2ff;
+}
+#touch [data-key="drift"].active {
+  background:
+    radial-gradient(circle, #4f8fc9 0 60%, transparent 61%),
+    conic-gradient(#6ff2ff calc(var(--g) * 1turn), #ffffff30 0);
+}
+/* the stick never moves: only the knob does */
+#stick .stick-base,
+#stick.active .stick-base {
+  left: auto;
+  top: auto;
+  right: 34px;
+  bottom: 22px;
+  width: 140px;
+  height: 140px;
+  transform: none;
+  opacity: 0.9;
+}
+@media (pointer: coarse) {
+  /* the thin bar in the middle-left was the drift gauge — it now lives on the DRIFT button */
+  .bottom-hud .inventory {
+    display: none;
+  }
+}

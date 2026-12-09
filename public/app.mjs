@@ -126,35 +126,21 @@ for (const b of document.querySelectorAll("#touch button")) {
   b.addEventListener("pointercancel", up);
   b.addEventListener("lostpointercapture", up);
 }
-// ---- right-thumb analog stick (floating: appears where the thumb lands)
+// ---- right-thumb analog stick (fixed in place; touch anywhere on the right side, direction is measured from its center)
 const stick = { id: null, nx: 0, ny: 0 };
 {
   const zone = document.getElementById("stick"),
     base = zone.querySelector(".stick-base"),
-    knob = base.querySelector("em"),
-    R = 58;
-  let cx = 0,
-    cy = 0;
-  const place = (e) => {
-    const r = zone.getBoundingClientRect();
-    cx = e.clientX;
-    cy = e.clientY;
-    base.style.left = `${cx - r.left}px`;
-    base.style.top = `${cy - r.top}px`;
-  };
+    knob = base.querySelector("em");
   const move = (e) => {
-    let dx = e.clientX - cx,
-      dy = e.clientY - cy;
+    const r = base.getBoundingClientRect(),
+      R = r.width * 0.42;
+    let dx = e.clientX - (r.left + r.width / 2),
+      dy = e.clientY - (r.top + r.height / 2);
     const d = Math.hypot(dx, dy);
     if (d > R) {
-      // drag the base along so the stick never "runs out"
-      cx += (dx / d) * (d - R);
-      cy += (dy / d) * (d - R);
-      const r = zone.getBoundingClientRect();
-      base.style.left = `${cx - r.left}px`;
-      base.style.top = `${cy - r.top}px`;
-      dx = e.clientX - cx;
-      dy = e.clientY - cy;
+      dx *= R / d;
+      dy *= R / d;
     }
     stick.nx = dx / R;
     stick.ny = dy / R;
@@ -168,7 +154,6 @@ const stick = { id: null, nx: 0, ny: 0 };
     stick.nx = stick.ny = 0;
     knob.style.transform = "translate(-50%, -50%)";
     zone.classList.remove("active", "up", "down");
-    base.style.left = base.style.top = "";
   };
   zone.addEventListener("pointerdown", (e) => {
     e.preventDefault();
@@ -176,7 +161,6 @@ const stick = { id: null, nx: 0, ny: 0 };
     stick.id = e.pointerId;
     zone.setPointerCapture(e.pointerId);
     zone.classList.add("active");
-    place(e);
     move(e);
   });
   zone.addEventListener("pointermove", (e) => e.pointerId === stick.id && move(e));
@@ -213,23 +197,34 @@ function setMap(id, source) {
 function menuMap(id) {
   selected = id;
   document.querySelectorAll(".map-card").forEach((b) => b.classList.toggle("selected", b.dataset.id === id));
+  const m = MAPS.find((x) => x.id === id);
+  $("mapBtn").querySelector("b").textContent = `${m.name} · ${m.level}`;
+  drawMap($("mapBtn").querySelector("canvas"), makeTrack(id), [], "", true);
   preview = createRace(id, [{ id: "local", name: $("name").value || "RACER" }], 1, 3);
   setMap(id, preview);
 }
-for (const m of MAPS) {
-  const b = document.createElement("button");
-  b.className = "map-card";
-  b.dataset.id = m.id;
-  const cv = document.createElement("canvas");
-  cv.width = 220;
-  cv.height = 150;
-  drawMap(cv, makeTrack(m.id), [], "", true);
-  const info = document.createElement("div");
-  info.innerHTML = `<b>${m.name}</b><small>${m.en}</small><em>${m.desc || ""}</em><small class="level">${m.level}</small>`;
-  b.append(cv, info);
-  b.onclick = () => menuMap(m.id);
-  $("maps").append(b);
-}
+// map cards: side panel (PC) + pop-up picker (phone)
+for (const host of [$("maps"), $("mapGrid")])
+  for (const m of MAPS) {
+    const b = document.createElement("button");
+    b.className = "map-card";
+    b.dataset.id = m.id;
+    const cv = document.createElement("canvas");
+    cv.width = 220;
+    cv.height = 150;
+    drawMap(cv, makeTrack(m.id), [], "", true);
+    const info = document.createElement("div");
+    info.innerHTML = `<b>${m.name}</b><small>${m.en}</small><em>${m.desc || ""}</em><small class="level">${m.level}</small>`;
+    b.append(cv, info);
+    b.onclick = () => {
+      menuMap(m.id);
+      show("mapPicker", false);
+    };
+    host.append(b);
+  }
+$("mapBtn").onclick = () => show("mapPicker", true);
+$("mapClose").onclick = () => show("mapPicker", false);
+$("mapPicker").onclick = (e) => e.target === $("mapPicker") && show("mapPicker", false);
 $("difficulty").value = "normal";
 // graphics always start on "low" (change it in the menu if your PC is fast)
 $("quality").value = new URLSearchParams(location.search).get("q") || "low";
@@ -343,7 +338,10 @@ async function connect(kind) {
   const c = configure();
   const code = $("roomcode").value.trim().toUpperCase();
   if (kind === "join" && !validCode(code)) return report("방 번호를 입력하세요 (영문/숫자 2~10자).");
-  if (kind === "create" && code && !validCode(code)) return report("방 번호는 영문/숫자 2~10자로 정해 주세요.");
+  if (kind === "create" && !validCode(code)) {
+    $("roomcode").focus();
+    return report("방 번호를 먼저 정해 주세요 (영문/숫자 2~10자, 예: KART27).");
+  }
   report(kind === "create" ? "방 만드는 중…" : "방장에게 연결 중… (최대 25초)");
   for (const id of ["create", "join"]) $(id).disabled = true;
   try {
@@ -367,7 +365,7 @@ async function connect(kind) {
       });
       p2p = host;
       myId = host.id;
-      await host.open(code || null);
+      await host.open(code);
       view("lobby");
       lobbyStatus("초대 링크나 방 코드를 친구에게 보내세요.");
       host.emitLobby();
@@ -435,6 +433,7 @@ function report(t) {
   $("notice").textContent = t;
 }
 async function connectServer(kind) {
+  if (!validCode($("roomcode").value.trim().toUpperCase())) return report("방 번호를 입력하세요 (영문/숫자 2~10자).");
   report("서버 연결 중…");
   try {
     const c = configure(),
@@ -527,6 +526,7 @@ for (const [id, v] of [["confirmYes", true], ["confirmNo", false]])
 const confirmOpen = () => !$("confirm").classList.contains("hidden");
 // in-app "back": race → (ask) leave · lobby/results → menu · menu → (ask) quit
 async function goBack() {
+  if (!$("mapPicker").classList.contains("hidden")) return show("mapPicker", false);
   if (confirmOpen()) {
     $("confirmNo").click();
     return;
@@ -628,12 +628,13 @@ $("sound").onclick = async () => {
     }
   } else if (engineGain) engineGain.gain.value = 0;
 };
+const driftBtn = document.querySelector('#touch [data-key="drift"]');
 const touchItemBtn = [document.querySelector('#touch [data-key="use"]'), document.querySelector('#touch [data-key="use2"]')];
 function setSlot(i, k, it) {
   const b = $("slot" + i);
   if (b.dataset.item === k) return;
   // phone: show the item on the 1 / 2 buttons
-  touchItemBtn[i].innerHTML = it ? `<span style="font-size:26px">${it.icon}</span>` : String(i + 1);
+  touchItemBtn[i].innerHTML = it ? `<span>${it.icon}</span><small>ITEM${i + 1}</small>` : `ITEM${i + 1}`;
   touchItemBtn[i].classList.toggle("full-slot", !!it);
   b.dataset.item = k;
   b.innerHTML = `<small>${i + 1}</small><span>${it ? it.icon : "—"}</span>${it ? `<b>${it.name}</b>` : ""}`;
@@ -667,6 +668,8 @@ function hud(s) {
   $("speedRing").style.setProperty("--speed", `${clamp(Math.abs(r.speed) * 6.4 * 1.1, 0, 360)}deg`);
   $("charge").style.width = `${r.charge * 100}%`;
   $("charge").classList.toggle("full", r.charge >= 0.99);
+  driftBtn.style.setProperty("--g", r.charge.toFixed(3));
+  driftBtn.classList.toggle("full", r.charge >= 0.99);
   $("status").textContent =
     r.finish !== null
       ? "FINISHED"
@@ -906,9 +909,47 @@ try {
     last = now;
   };
 } catch {}
+// ---- installable web app (PWA)
+let installEvt = null;
+const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || navigator.standalone;
+if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("./sw.js").catch(() => {});
+function installTip(text, canInstall) {
+  if (standalone || localStorage.getItem("tk-install-x")) return;
+  $("installText").textContent = text;
+  $("installGo").classList.toggle("hidden", !canInstall);
+  show("installTip", true);
+}
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvt = e;
+  show("installBtn", true);
+  installTip("TURBO KART를 앱으로 설치하면 전체화면으로 바로 실행됩니다.", true);
+});
+async function doInstall() {
+  show("installTip", false);
+  if (!installEvt) return;
+  installEvt.prompt();
+  const r = await installEvt.userChoice.catch(() => null);
+  if (r?.outcome === "accepted") show("installBtn", false);
+  installEvt = null;
+}
+$("installBtn").onclick = doInstall;
+$("installGo").onclick = doInstall;
+$("installX").onclick = () => {
+  show("installTip", false);
+  localStorage.setItem("tk-install-x", "1");
+};
+addEventListener("appinstalled", () => {
+  show("installBtn", false);
+  show("installTip", false);
+});
+if (window.__inApp) installTip("인앱 브라우저입니다. ⋮ 또는 공유 메뉴에서 '다른 브라우저로 열기'를 눌러 주세요.", false);
+else if (/iPhone|iPad|iPod/i.test(navigator.userAgent) && !standalone)
+  setTimeout(() => installTip("앱으로 설치: Safari 아래 공유 버튼 → '홈 화면에 추가'", false), 2500);
+
 async function setupOnline() {
   const room = (params.get("room") || "").toUpperCase();
-  if (/^[A-Z0-9]{6}$/.test(room)) $("roomcode").value = room;
+  if (validCode(room)) $("roomcode").value = room;
   if (db) onlineMode = "p2p";
   else {
     try {

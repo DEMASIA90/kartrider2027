@@ -1,6 +1,11 @@
 @echo off
+rem git 이 동기화 중에 이 파일 자체를 바꿀 수 있어서, 임시 복사본으로 실행합니다.
+if /i not "%~1"=="--run" (
+  copy /y "%~f0" "%TEMP%\tk_update.bat" >nul
+  "%TEMP%\tk_update.bat" --run "%~dp0."
+)
 setlocal
-cd /d "%~dp0"
+cd /d "%~2"
 title TURBO KART - GitHub 원클릭 업데이트
 echo.
 echo  ============================================
@@ -35,8 +40,16 @@ if errorlevel 1 (
 git reset -q origin/main
 
 :READY
+rem 줄바꿈 변환 경고(LF/CRLF) 끄기 - 파일은 그대로 올라갑니다
+git config core.autocrlf false
+git config core.safecrlf false
 git config user.name >nul 2>nul || git config user.name "kartrider-updater"
 git config user.email >nul 2>nul || git config user.email "updater@users.noreply.github.com"
+rem 지난번에 중간에 멈춘 동기화가 있으면 정리
+if exist ".git\rebase-merge" git rebase --abort >nul 2>nul
+if exist ".git\rebase-apply" git rebase --abort >nul 2>nul
+rem 지금 실행 중인 최신 BAT 을 폴더에 다시 저장 (중간에 옛 버전으로 바뀌었어도 복구)
+copy /y "%~f0" "UPDATE_GITHUB.bat" >nul
 
 echo  바뀐 파일:
 git add -A
@@ -51,21 +64,34 @@ git commit -q -m "update %date% %time%"
 :SYNC
 echo.
 echo  GitHub 와 맞추는 중...
-git pull -q --rebase origin main
-if errorlevel 1 (
-  git rebase --abort >nul 2>nul
-  echo  [!] GitHub 웹에서 같은 파일을 직접 고친 내용과 겹칩니다.
-  echo      웹에서 고친 파일을 이 폴더에도 똑같이 반영한 뒤 다시 실행하세요.
+git pull -q --rebase origin main >nul 2>nul
+if not errorlevel 1 goto PUSH
+
+git rebase --abort >nul 2>nul
+echo.
+echo  GitHub 웹에서 고친 내용과 이 폴더의 내용이 겹칩니다.
+echo  이 폴더^(새로 받은 버전^)를 기준으로 올립니다.
+echo   - 같은 파일은 이 폴더의 내용으로 바뀝니다
+echo   - GitHub 에만 있는 파일은 그대로 둡니다
+choice /c YN /t 15 /d Y /m "  계속할까요? (15초 뒤 자동으로 Y)"
+if errorlevel 2 (
+  echo  취소했습니다. 아무것도 바뀌지 않았습니다.
   pause
   exit /b 1
 )
+git fetch -q origin main
+if errorlevel 1 goto NETFAIL
+git reset -q origin/main
+git add --ignore-removal .
+git rm -q --cached --ignore-unmatch ".github/workflows/github-pages.yml" >nul 2>nul
+git diff --cached --quiet
+if not errorlevel 1 goto PUSH
+git commit -q -m "update %date% %time% (folder version)"
+
+:PUSH
 echo  업로드 중... ^(처음이면 GitHub 로그인 창이 뜹니다^)
 git push -u origin main
-if errorlevel 1 (
-  echo  [!] 업로드 실패. 로그인 창에서 로그인했는지, 인터넷이 되는지 확인하세요.
-  pause
-  exit /b 1
-)
+if errorlevel 1 goto NETFAIL
 
 for /f "delims=" %%u in ('git remote get-url origin') do set "URL=%%u"
 set "URL=%URL:.git=%"
@@ -77,6 +103,11 @@ echo  ============================================
 start "" "%URL%/actions"
 pause
 exit /b 0
+
+:NETFAIL
+echo  [!] 업로드 실패. 로그인 창에서 로그인했는지, 인터넷이 되는지 확인하세요.
+pause
+exit /b 1
 
 :NOGIT
 echo  [!] Git 이 설치되어 있지 않습니다.

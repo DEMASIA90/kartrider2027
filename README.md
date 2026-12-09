@@ -1,4 +1,14 @@
-# TURBO KART — v0.5
+# TURBO KART — v0.6
+
+## v0.6 변경 사항
+- **휴대폰 조작**: 오른쪽 방향 스틱이 화면에 고정됨(손가락이 닿는 곳으로 따라오지 않음). 왼쪽은 ITEM1 · ITEM2 · DRIFT가 한 줄로 배치됨. BRAKE 버튼은 없어졌고, 스틱을 아래로 당기면 브레이크/후진.
+- **드리프트 게이지**: 화면 왼쪽 가운데에 있던 가로줄(드리프트 게이지 막대)을 없애고, DRIFT 버튼 테두리의 원형 게이지로 옮김.
+- **방 번호 필수**: 방 번호를 입력하지 않으면 방을 만들 수 없음(자동 생성 없음).
+- **맵 선택 팝업**: 메뉴의 맵 버튼을 누르면 맵 선택 창이 화면 위에 뜸. 휴대폰 가로 화면에서는 메뉴가 스크롤 없이 한 화면에 들어감.
+- **카카오톡 링크**: 카톡 인앱 브라우저로 열리면 자동으로 기본 브라우저(Chrome/Safari)에서 다시 열림. 라인·인스타그램·네이버 앱 등도 처리함.
+- **앱 설치(PWA)**: Chrome/Edge/안드로이드에서 '앱으로 설치' 안내가 뜨고, 설치하면 전체화면 가로 모드로 실행됨. 아이폰은 Safari 공유 → '홈 화면에 추가' 안내.
+  게임 파일은 항상 최신 버전을 먼저 받기 때문에, 설치한 앱에도 업데이트가 바로 반영됨.
+
 
 ## v0.5 변경 사항
 - **휴대폰 조작**: 왼손 = [1][2] 아이템(버튼에 아이템 아이콘 표시) · DRIFT · BRAKE, 오른손 = 아날로그 스틱(엄지를 댄 곳에 생김. ↑가속 ↓브레이크/후진 ←→조향, 대각선 동시 입력)
@@ -89,6 +99,8 @@
 | **2** (숫자/넘패드) | 2번 슬롯 아이템 사용 |
 | R | 트랙 복귀 |
 
+휴대폰: 왼손으로 ITEM1 · ITEM2 · DRIFT, 오른손으로 고정 스틱 조작(위 = 가속, 아래 = 브레이크/후진, 좌우·대각선 = 조향). 기기의 뒤로가기 버튼은 게임 안에서의 뒤로가기로 동작함.
+
 카트라이더식 테크닉:
 - **출발 부스터**: 카운트다운이 끝나 GO! 가 뜨는 순간 ↑ (너무 일찍 누르고 있으면 실패)
 - **순간 부스터**: 드리프트를 끝낼 때 ↑를 뗐다가 다시 누르기
@@ -135,8 +147,9 @@ public/                정적 사이트 전체 (이 폴더만 배포하면 됨)
   p2p.mjs              WebRTC P2P 넷코드 + Firebase Realtime Database REST 신호 교환
   netsync.mjs          친구 화면 보간(다른 카트) + 내 카트 예측·보정
   firebase-config.js   ← Firebase 주소 / STUN·TURN 설정
+  manifest.webmanifest, sw.js, icons/   앱 설치(PWA)
   vendor/              Three.js 0.180 (MIT) + 후처리 애드온
-firebase.json          Firebase Hosting(public/) + Database 규칙 배포 설정
+firebase.json          Firebase Hosting(public/, 사이트 kart-rider) + Database 규칙 배포 설정
 database.rules.json    Realtime Database 보안 규칙
 .github/workflows/     main.yml — push 할 때마다 GitHub Pages 자동 배포
 server.mjs             (선택) 로컬/LAN용 Node 서버 — Firebase 없이 온라인 대전
