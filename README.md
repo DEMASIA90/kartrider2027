@@ -1,57 +1,55 @@
-# TURBO KART — v0.3
+# TURBO KART — v0.4
 
 카트라이더 아이템전 느낌의 3D 웹 카트 레이싱 (Three.js). 원작의 캐릭터·로고·음원·맵 파일은 쓰지 않았고, 모든 모델/텍스처는 코드로 생성합니다.
 
 **서버 없이 GitHub + Firebase만으로 온라인 대전까지 됩니다.** 방장의 브라우저가 경기를 계산하고, 친구들과는 WebRTC로 직접(P2P) 연결합니다. Firebase Realtime Database는 방 코드와 첫 연결 정보만 주고받는 데 씁니다(한 판에 수십 번 쓰기 정도라 무료 한도로 충분).
 
+## v0.4 변경 사항
+- **방 번호는 방장이 정함**: 메뉴의 방 번호 칸에 원하는 번호(영문/숫자 2~10자, 예: `KART27`)를 쓰고 *온라인 방 만들기*. 비워 두면 자동 생성.
+- **방 자동 삭제**: 레이스가 끝나는 순간, 레이스 중 친구가 모두 나갔을 때, 방장이 나갈 때 방이 Firebase에서 사라집니다. 방장 PC가 꺼져 정리가 안 된 방도 45초 동안 신호가 없으면 "없는 방"으로 처리되어 같은 번호를 다시 쓸 수 있습니다.
+- **그래픽 기본값 = 저사양** (매번 저사양으로 시작, 메뉴에서 변경 가능)
+- **친구(방장 외) 화면 끊김 개선**
+  - 다른 카트: 받은 위치 사이를 0.1초 늦게 부드럽게 이어 그림(보간) + 패킷이 늦으면 짧게 예측 → 프레임 간 흔들림 약 180분의 1
+  - 내 카트: 내 PC에서 바로 물리 계산(예측)해서 조작이 즉시 반응, 방장 판정과의 차이는 조금씩 보정(리스폰·피격처럼 크게 다르면 즉시 맞춤)
+  - 상태 전송 15 → 20회/초, 입력은 바뀌는 순간 즉시 전송, 1초마다 핑으로 지연시간 측정
+- **원클릭 업데이트 `UPDATE_GITHUB.bat`** (아래 참고)
+- ⚠ **Firebase 보안 규칙이 바뀌었습니다** (방 번호 길이 2~10자 허용). 콘솔 → Realtime Database → 규칙 탭에 새 `database.rules.json` 내용을 붙여 넣고 **게시**하세요.
+
+## 원클릭 업데이트 (UPDATE_GITHUB.bat)
+파일을 고친 뒤 **`UPDATE_GITHUB.bat` 더블클릭 → GitHub 업로드 → 1~2분 뒤 사이트 자동 반영**.
+- 처음 한 번: Git이 없으면 설치 페이지가 열립니다(기본값으로 설치). 다시 실행하면 저장소 주소를 묻는데, 기본값(`https://github.com/DEMASIA90/kartrider2027.git`)이 맞으면 그냥 Enter. 첫 업로드 때 GitHub 로그인 창이 한 번 뜹니다.
+- 이후: 더블클릭만 하면 바뀐 파일만 올라가고, 진행 상황(Actions) 페이지가 열립니다.
+- GitHub 웹에서 같은 파일을 직접 고쳤다면 겹친다는 안내가 나옵니다. 그 경우 웹에서 고친 내용을 이 폴더에도 반영한 뒤 다시 실행하세요.
+
 ## 바로 해보기 (내 PC)
-- `public/` 폴더를 아무 정적 서버로 열면 AI 레이스가 됩니다. 예: `npx serve public` 또는 VS Code Live Server
-- 또는 Node.js가 있으면 `START_WINDOWS.bat` / `bash start.sh` → http://localhost:8787
-  (Firebase 설정이 비어 있으면 이 로컬 서버가 LAN 온라인 대전을 대신 맡습니다)
+- `public/` 폴더를 아무 정적 서버로 열면 됩니다. 예: `npx serve public`
+- 또는 Node.js가 있으면 `START_WINDOWS.bat` → http://localhost:8787
 
 ## 인터넷에 올리기 (GitHub + Firebase, 무료)
 
 ### 1. Firebase 준비 (한 번만)
-1. https://console.firebase.google.com 에서 프로젝트 만들기 (무료 Spark 요금제, 결제 수단 불필요)
-2. 왼쪽 메뉴 **빌드 → Realtime Database → 데이터베이스 만들기**
-   - 위치: `asia-southeast1 (싱가포르)` 추천 (한국에서 가장 가까움)
-   - 보안 규칙: "잠금 모드"로 시작 (아래 4단계에서 이 저장소의 규칙으로 바뀝니다)
-3. 데이터베이스 화면 위쪽의 주소(예: `https://프로젝트-default-rtdb.asia-southeast1.firebasedatabase.app`)를 복사해서
-   **`public/firebase-config.js` 의 `databaseURL`** 에 붙여 넣기
+1. https://console.firebase.google.com 에서 프로젝트 만들기 (무료 Spark 요금제)
+2. **Realtime Database → 데이터베이스 만들기** (위치: 싱가포르, 잠금 모드로 시작)
+3. **규칙** 탭에 `database.rules.json` 내용을 붙여 넣고 **게시**
+4. **데이터** 탭 위쪽 주소를 `public/firebase-config.js` 의 `databaseURL` 에 입력 (이 배포본에는 이미 입력되어 있음)
 
-### 2. GitHub에 올리기
-이 폴더 전체를 GitHub 저장소로 push 합니다. (`public/` 안에 Three.js가 들어 있어 빌드 과정이 없습니다)
-
-### 3. 배포 — 둘 중 하나
-
-**A. Firebase Hosting (추천)** — 주소: `https://프로젝트ID.web.app`
-```bash
-npm install -g firebase-tools
-firebase login
-firebase use --add            # 만든 프로젝트 선택
-npm run deploy                # = firebase deploy --only hosting,database  (사이트 + 보안 규칙)
-```
-push할 때마다 자동 배포를 원하면 한 번만 `firebase init hosting:github` 를 실행하세요.
-(질문: public 디렉터리 → `public`, single-page app → `No`, index.html 덮어쓰기 → `No`. GitHub 비밀키와 워크플로를 알아서 만들어 줍니다)
-
-**B. GitHub Pages** — 주소: `https://아이디.github.io/저장소이름/`
+### 2. GitHub Pages
 1. 저장소 Settings → Pages → Source: **GitHub Actions**
-2. Actions 탭 → "Deploy to GitHub Pages (manual)" → Run workflow
-3. 이 경우에도 Firebase 보안 규칙은 한 번 올려야 합니다: `firebase deploy --only database`
-   (또는 콘솔 Realtime Database → 규칙 탭에 `database.rules.json` 내용을 붙여넣고 게시)
+2. `UPDATE_GITHUB.bat` 실행 (또는 웹에서 파일 업로드). `.github/workflows/main.yml` 이 올라가 있으면 올릴 때마다 자동 배포됩니다.
 
-### 4. 친구와 플레이
-1. 방장: **온라인 방 만들기** → 대기실의 **초대 링크 복사** → 카톡 등으로 전달
-2. 친구: 링크를 열고(방 코드가 자동 입력됨) 이름 확인 후 **입장**
-3. 방장이 **레이스 시작**. 빈 자리는 AI가 채웁니다. 레이스가 끝나면 방장이 "대기실로"를 눌러 같은 멤버로 재대결
+(Firebase Hosting을 쓰려면 Node.js PC에서 `npm i -g firebase-tools` → `firebase login` → `firebase use --add` → `npm run deploy`)
+
+### 3. 친구와 플레이
+1. 방장: 방 번호 칸에 번호를 정해 적고 **온라인 방 만들기** → **초대 링크 복사** → 카톡으로 전달
+2. 친구: 링크를 열거나 방 번호를 입력하고 **입장**
+3. 방장이 **레이스 시작**. 빈 자리는 AI. 레이스가 끝나면 방은 사라지고, 다음 판은 방을 새로 만듭니다(같은 번호 바로 재사용 가능)
 
 ### 알아 둘 점
-- **방장 탭을 닫으면 방이 끝납니다.** 레이스 중에 방장이 다른 탭으로 가도 경기는 계속 돌아가지만(백그라운드 타이머), 방장 카트는 멈춥니다.
+- 방장 탭을 닫으면 방이 끝납니다. 방장이 다른 탭으로 가도 경기는 계속 돌아가지만 방장 카트는 멈춥니다.
 - 레이스 중 친구 연결이 끊기면 그 카트는 AI가 이어서 달립니다.
-- 방장 업로드는 친구 1명당 약 15KB/s (상태 1KB × 초당 15회) — 일반 가정 인터넷이면 8인도 충분합니다.
-- 대부분의 가정/모바일망은 무료 STUN만으로 연결됩니다. **회사·학교망처럼 P2P를 막는 곳**에서는 "연결 시간 초과"가 날 수 있는데, 이때는 `firebase-config.js` 의 `ICE_SERVERS`에 TURN 서버(유료 또는 무료 체험 서비스)를 추가하면 됩니다.
-- 보안 규칙은 "방 코드를 아는 사람은 그 방을 읽고 쓸 수 있음" 수준입니다. 비영리 친구용으로는 충분하지만, 공개 서비스로 키울 거면 Firebase 익명 로그인 기반 규칙으로 강화하세요.
-- 같은 방에 들어가는 최대 인원은 방장이 고른 '총 참가자' 수(최대 8명)입니다. 레이스가 시작된 방에는 새로 들어올 수 없습니다.
+- 방장 업로드는 친구 1명당 약 20KB/s. 일반 가정 인터넷이면 8인도 충분합니다.
+- 회사·학교망처럼 P2P를 막는 곳에서는 "연결 시간 초과"가 날 수 있습니다(`firebase-config.js`에 TURN 서버 추가로 해결).
+- 보안 규칙은 "방 번호를 아는 사람은 그 방에 접근 가능" 수준입니다. 친구끼리 쓰기에는 충분합니다.
 
 ## v0.2 변경 사항
 - **그래픽**: 지형(언덕·협곡·섬) 메시, 하늘 셰이더 + 환경맵 반사(IBL), PBR 카트(클리어코트 도장), 블룸(부스터·네온·아이템 상자 발광), 4x MSAA, 소프트 섀도우, 물 셰이더, 안개/원경 산맥, 맵별 소품.
@@ -114,21 +112,23 @@ push할 때마다 자동 배포를 원하면 한 번만 `firebase init hosting:g
 | 🛡️ 실드 | 공격 1회 방어 |
 
 ## 그래픽 옵션
-메뉴의 **그래픽**: 고품질(블룸+MSAA 4x+2048 그림자) / 보통 / 저사양(포스트 이펙트·그림자 끔). 노트북·모바일에서 끊기면 낮추세요. 설정은 브라우저에 저장됩니다.
+메뉴의 **그래픽**: 기본은 저사양(포스트 이펙트·그림자 끔). PC가 좋으면 보통 / 고품질(블룸+MSAA 4x+2048 그림자)로 올리세요. 매번 저사양으로 시작합니다.
 
 ## 구조
 ```
+UPDATE_GITHUB.bat      원클릭 GitHub 업로드 (→ 자동 배포)
 public/                정적 사이트 전체 (이 폴더만 배포하면 됨)
   index.html, style.css
   app.mjs              입력, HUD, 로비, 온라인 모드 선택(P2P / 로컬 서버), 루프
   core.mjs             공용 물리·트랙(고도/점프대/대쉬판/갭)·AI·아이템·순위
   visual.mjs           Three.js 렌더링 (지형, 하늘, 카트, 파티클, 블룸, 맵별 소품, 2D 폴백)
   p2p.mjs              WebRTC P2P 넷코드 + Firebase Realtime Database REST 신호 교환
+  netsync.mjs          친구 화면 보간(다른 카트) + 내 카트 예측·보정
   firebase-config.js   ← Firebase 주소 / STUN·TURN 설정
   vendor/              Three.js 0.180 (MIT) + 후처리 애드온
 firebase.json          Firebase Hosting(public/) + Database 규칙 배포 설정
 database.rules.json    Realtime Database 보안 규칙
-.github/workflows/     GitHub Pages 수동 배포 워크플로
+.github/workflows/     main.yml — push 할 때마다 GitHub Pages 자동 배포
 server.mjs             (선택) 로컬/LAN용 Node 서버 — Firebase 없이 온라인 대전
 test.mjs               규칙·AI·아이템·점프·P2P 스냅샷 인코딩 테스트
 ```
@@ -139,14 +139,16 @@ test.mjs               규칙·AI·아이템·점프·P2P 스냅샷 인코딩 �
 친구 브라우저 ──(rooms/코드/joins/친구ID 기록)──▶ 방장이 감지
 방장 ──(WebRTC offer)──▶ Firebase ──▶ 친구 ──(answer)──▶ Firebase ──▶ 방장
             이후 모든 게임 데이터는 방장 ⇄ 친구 직접 연결 (Firebase 사용 안 함)
-  · 방장 → 친구: 상태 15Hz(비신뢰 채널, 1KB) + 이벤트(신뢰 채널: 아이템·피격·랩 등)
-  · 친구 → 방장: 입력 30Hz + 아이템/복귀 키는 신뢰 채널로 즉시
+  · 방장 → 친구: 상태 20Hz(비신뢰 채널, 1KB) + 이벤트(신뢰 채널: 아이템·피격·랩 등) + 핑 응답
+  · 친구 → 방장: 입력은 바뀌는 즉시(+20Hz 유지 신호), 아이템/복귀 키는 신뢰 채널로도 전송
+  · 친구 화면: 다른 카트 100ms 보간, 내 카트는 로컬 예측 후 방장 상태로 보정
+  · 방 생존 확인: 방장이 15초마다 alive 갱신 → 45초 이상 끊긴 방은 무효
 ```
 
 ## 검증
-- `npm test`: 5개 맵 AI 완주, 30Hz 틱, 아이템 키 1/2, 출발 부스터, 점프·추락, P2P 스냅샷 인코딩.
-- 헤드리스 Chrome 2개 창(방장·친구) + 로컬 Firebase 모의 서버로 전체 흐름 확인: 초대 링크로 방 코드 자동 입력 → 입장 → 대기실 동기화 → 레이스 시작 → 친구 조작이 방장 시뮬레이션에 반영 → 친구의 2번 키로 2번 슬롯 아이템 사용 → 친구 이탈 시 AI 대체 → 결과 화면 → 같은 방 재대결 → 방장 종료 시 친구에게 알림, 방 데이터 삭제. 시작된 방/없는 방 입장 거부 메시지 확인.
-- 실제 Firebase 서버와 서로 다른 집 네트워크 간 연결은 이 환경에서 시험하지 못했습니다(Firebase REST 형식은 공식 규격대로 구현).
+- `npm test`: 5개 맵 AI 완주, 30Hz 틱, 아이템 키 1/2, 출발 부스터, 점프·추락, P2P 스냅샷 인코딩, **지연 60ms·흔들림 ±20ms·손실 10% 네트워크에서 친구 화면 부드러움**(다른 카트 프레임 간 흔들림 1.29→0.007, 내 카트 예측 오차 평균 1.8유닛 ≈ 카트 길이 절반).
+- 헤드리스 Chrome + 로컬 Firebase 모의 서버: 방장이 정한 번호로 방 생성, 같은 번호 중복 거부, 없는 번호 입장 거부, 친구 입장·레이스, 레이스 종료 시 방 삭제(친구는 결과 화면 유지), 끊긴 방 번호 재사용, 저사양 기본값.
+- `UPDATE_GITHUB.bat` 의 git 동작 순서를 웹 업로드 이력이 있는 테스트 저장소로 검증(바뀐 파일만 커밋, 변경 없으면 그대로). 실제 Windows 실행·GitHub 로그인 창은 사용자 PC에서 첫 실행 시 확인 필요.
 
 ## 개발용
 `?debug` 를 붙여 열면 콘솔에서 `tk.local`(경기 상태)에 접근할 수 있습니다.

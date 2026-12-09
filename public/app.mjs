@@ -1,6 +1,7 @@
 import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs";
 import { createVisual, drawMap, hex, setBoxLocations } from "./visual.mjs";
-import { RTDB, P2PHost, P2PGuest } from "./p2p.mjs";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs";
+import { NetSync } from "./netsync.mjs";
 import { FIREBASE, ICE_SERVERS } from "./firebase-config.js";
 
 const $ = (id) => document.getElementById(id),
@@ -29,6 +30,7 @@ let selected = "village",
   engineGain,
   lastCount = "",
   roulette = null,
+  sync = null,
   flashT = 0;
 
 // ------------------------------------------------------------------ input
@@ -165,10 +167,9 @@ for (const m of MAPS) {
   $("maps").append(b);
 }
 $("difficulty").value = "normal";
-const savedQ = localStorage.getItem("tk-quality");
-$("quality").value = savedQ || (matchMedia("(pointer: coarse)").matches ? "medium" : "high");
+// graphics always start on "low" (change it in the menu if your PC is fast)
+$("quality").value = new URLSearchParams(location.search).get("q") || "low";
 $("quality").onchange = () => {
-  localStorage.setItem("tk-quality", $("quality").value);
   visual?.setQuality?.($("quality").value);
   if (visual) $("engine").textContent = engineLabel();
 };
@@ -190,6 +191,7 @@ function view(next) {
 }
 function begin(s, id, kind, source) {
   myId = id;
+  sync = null;
   game = s;
   seq = s.events?.length ? s.events.at(-1).id : 0;
   toastUntil = bannerUntil = 0;
@@ -262,6 +264,7 @@ function lobbyStatus(t) {
 }
 function backToMenu(msg = "") {
   p2p = null;
+  sync = null;
   local = null;
   game = null;
   myId = "local";
@@ -275,7 +278,8 @@ async function connect(kind) {
   if (onlineMode === "server") return connectServer(kind);
   const c = configure();
   const code = $("roomcode").value.trim().toUpperCase();
-  if (kind === "join" && !/^[A-Z0-9]{6}$/.test(code)) return report("방 코드 6자리를 입력하세요.");
+  if (kind === "join" && !validCode(code)) return report("방 번호를 입력하세요 (영문/숫자 2~10자).");
+  if (kind === "create" && code && !validCode(code)) return report("방 번호는 영문/숫자 2~10자로 정해 주세요.");
   report(kind === "create" ? "방 만드는 중…" : "방장에게 연결 중… (최대 25초)");
   for (const id of ["create", "join"]) $(id).disabled = true;
   try {
@@ -299,7 +303,7 @@ async function connect(kind) {
       });
       p2p = host;
       myId = host.id;
-      await host.open();
+      await host.open(code || null);
       view("lobby");
       lobbyStatus("초대 링크나 방 코드를 친구에게 보내세요.");
       host.emitLobby();
@@ -318,11 +322,19 @@ async function connect(kind) {
             lobby({ code, host: hostId, ...cfg, players, running: false });
             lobbyStatus("연결됨 · 방장이 시작하면 레이스가 시작됩니다.");
           },
-          start: (snap) => p2p === guest && begin(snap, guest.id, "p2p"),
-          snap: (snap) => {
-            if (p2p === guest && (mode === "race" || mode === "results")) game = snap;
+          start: (snap) => {
+            if (p2p !== guest) return;
+            begin(snap, guest.id, "p2p");
+            sync = new NetSync(snap, guest.id, { rtt: () => guest.rtt(), events: guest.events });
           },
-          bye: (msg) => p2p === guest && backToMenu(msg),
+          snap: (snap) => {
+            if (p2p === guest) sync?.push(snap);
+          },
+          bye: (msg) => {
+            if (p2p !== guest) return;
+            if (mode === "results") p2p = null; // keep showing the results
+            else backToMenu(msg);
+          },
         },
       });
       p2p = guest;
@@ -362,7 +374,7 @@ async function connectServer(kind) {
   report("서버 연결 중…");
   try {
     const c = configure(),
-      s = await api(kind, kind === "create" ? c : { name: c.name, room: $("roomcode").value.trim().toUpperCase() });
+      s = await api(kind, { ...c, room: $("roomcode").value.trim().toUpperCase() });
     net = s;
     myId = s.id;
     local = null;
@@ -373,8 +385,10 @@ async function connectServer(kind) {
     stream.addEventListener("lobby", (e) => lobby(JSON.parse(e.data)));
     stream.addEventListener("race", (e) => {
       const snap = JSON.parse(e.data);
-      if (mode === "lobby") begin(snap, net.id, "online");
-      else if (mode === "race" || mode === "results") game = snap;
+      if (mode === "lobby") {
+        begin(snap, net.id, "online");
+        sync = new NetSync(snap, net.id, {});
+      } else sync?.push(snap);
     });
     stream.onerror = () => {
       if (mode === "lobby") lobbyStatus("연결이 끊어졌습니다. 재연결 중…");
@@ -429,18 +443,8 @@ async function leave() {
 }
 $("leave").onclick = leave;
 $("exit").onclick = leave;
-$("retry").onclick = () => {
-  if (isHost()) {
-    // same room, same friends → back to the waiting room for a rematch
-    local = game = null;
-    view("lobby");
-    p2p.toLobby();
-    lobbyStatus("다음 레이스를 준비하세요. 맵을 바꾸려면 방을 새로 만드세요.");
-  } else if (isGuest()) {
-    view("lobby");
-    lobbyStatus("방장이 다음 레이스를 시작할 때까지 대기 중…");
-  } else leave();
-};
+// the room is destroyed when a race ends → everyone returns to the menu
+$("retry").onclick = leave;
 
 // ------------------------------------------------------------------ HUD
 function time(t) {
@@ -731,7 +735,9 @@ function simulate(dt) {
     const cmd = input.use + input.use2 + input.reset;
     p2p.input({ ...input }, dt, cmd !== simulate.lastCmd);
     simulate.lastCmd = cmd;
+    if (sync) game = sync.frame(input, dt);
   } else if (net) {
+    if (sync) game = sync.frame(input, dt);
     sendClock += dt;
     // send immediately when a command key was pressed, otherwise ~15 Hz
     const cmd = input.use + input.use2 + input.reset;

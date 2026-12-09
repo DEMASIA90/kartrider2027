@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { MAPS, createRace, step, setInput, makeTrack, project, ground, at, snapshot } from "./public/core.mjs";
 import { encodeSnap, decodeSnap } from "./public/p2p.mjs";
+import { NetSync } from "./public/netsync.mjs";
 
 // 1) every map: 8 AI karts complete 2 laps; jumps / pads / items actually happen
 for (const m of MAPS) {
@@ -118,4 +119,50 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   }
   assert.ok(wire.length < 2500, "snapshot is compact: " + wire.length);
   console.log(`P2P snapshot encode/decode: PASS (${wire.length} bytes vs full ${JSON.stringify(full).length})`);
+}
+
+// 7) guest smoothing under 60 ms latency, ±20 ms jitter, 10 % packet loss
+{
+  let clock = 0,
+    rnd = 7;
+  const R = () => (rnd = (rnd * 1103515245 + 12345) >>> 0) / 4294967296;
+  const race = createRace("village", [{ id: "h", name: "H" }, { id: "g", name: "G" }], 6, 2, "normal", 9);
+  race.time = 0;
+  race.phase = "racing";
+  const base = { ...snapshot(race), events: [] };
+  const sync = new NetSync(base, "g", { now: () => clock, rtt: () => 0.12 });
+  const pk = [],
+    ins = [];
+  const gin = (t) => ({ gas: 1, steer: Math.sin(t * 0.7) > 0.6 ? 0.6 : 0, drift: false, use: 0, use2: 0, reset: 0 });
+  let acc = 0,
+    prev,
+    prevD,
+    jerk = [],
+    err = [];
+  for (let f = 0; f < 60 * 12; f++) {
+    clock += 1000 / 60;
+    ins.push({ at: clock + 60, i: gin(clock / 1000) });
+    while (ins.length && ins[0].at <= clock) setInput(race, "g", ins.shift().i);
+    step(race, 1 / 60);
+    if ((acc += 1 / 60) >= 0.05) {
+      acc = 0;
+      if (R() > 0.1) pk.push({ at: clock + 60 + R() * 40, m: JSON.parse(JSON.stringify(encodeSnap(snapshot(race)))) });
+    }
+    pk.sort((a, b) => a.at - b.at);
+    while (pk.length && pk[0].at <= clock) sync.push(decodeSnap(pk.shift().m, base));
+    const out = sync.frame(gin(clock / 1000), 1 / 60);
+    if (f < 120) continue;
+    const o = out.racers.find((r) => r.id === "bot2");
+    const d = prev ? Math.hypot(o.x - prev.x, o.z - prev.z) : 0;
+    if (prevD !== undefined) jerk.push(Math.abs(d - prevD));
+    prev = { x: o.x, z: o.z };
+    prevD = d;
+    const me = out.racers.find((r) => r.id === "g"),
+      truth = race.racers.find((r) => r.id === "g");
+    err.push(Math.hypot(me.x - truth.x, me.z - truth.z));
+  }
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  assert.ok(avg(jerk) < 0.05, "other karts move smoothly: " + avg(jerk));
+  assert.ok(avg(err) < 3, "own kart prediction stays close to host: " + avg(err));
+  console.log(`Guest netcode smoothing: PASS (jerk ${avg(jerk).toFixed(3)}, own-kart error ${avg(err).toFixed(2)} units)`);
 }

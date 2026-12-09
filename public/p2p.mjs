@@ -3,15 +3,16 @@
 // Firebase Realtime Database is only used as a tiny "signaling" mailbox (room code, offer/answer),
 // through its REST API — no Firebase SDK needed.
 //
-//  rooms/{CODE}/info            { map, laps, count, difficulty, host, state: "lobby"|"racing", n, created }
+//  rooms/{CODE}/info            { map, laps, count, difficulty, host, state: "lobby"|"racing", n, created, alive }
 //  rooms/{CODE}/joins/{gid}     { name, t }                       ← guest knocks
 //  rooms/{CODE}/signal/{gid}    { offer, answer, reject }         ← SDP exchange (non-trickle ICE)
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const makeCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
 const makeId = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
-const SEND_HZ = 15;
-const ROOM_TTL = 6 * 3600 * 1000;
+const SEND_HZ = 20;
+const ALIVE_MS = 45000; // a room whose host stopped sending heartbeats for this long is dead
+export const validCode = (c) => /^[A-Z0-9]{2,10}$/.test(c);
 
 // ------------------------------------------------------------ Realtime Database (REST + SSE streaming)
 export class RTDB {
@@ -164,24 +165,45 @@ export class P2PHost {
     this.sendClock = 0;
     this.lastEv = 0;
   }
-  async open() {
-    for (let i = 0; i < 5; i++) {
-      const code = makeCode();
-      const exists = await this.db.get(`rooms/${code}/info`);
-      if (exists && Date.now() - (exists.created || 0) < ROOM_TTL) continue;
-      this.code = code;
+  /** server clock via a throw-away write (avoids PC clock differences) */
+  async serverNow(code) {
+    const r = await this.db.put(`rooms/${code}/joins/_t`, { name: "_", t: { ".sv": "timestamp" } });
+    const t = typeof r?.t === "number" ? r.t : (await this.db.get(`rooms/${code}/joins/_t`))?.t;
+    await this.db.del(`rooms/${code}/joins/_t`);
+    return t ?? Date.now();
+  }
+  async open(wanted) {
+    let code = wanted;
+    for (let i = 0; i < 6; i++) {
+      if (!code) code = makeCode();
+      const info = await this.db.get(`rooms/${code}/info`);
+      if (info && (await this.serverNow(code)) - (info.alive || info.created || 0) < ALIVE_MS) {
+        if (wanted) throw Error(`방 번호 ${code} 는 지금 사용 중입니다. 다른 번호를 입력하세요.`);
+        code = null;
+        continue;
+      }
       break;
     }
-    if (!this.code) throw Error("방 코드를 만들 수 없습니다");
+    if (!code) throw Error("방 번호를 만들 수 없습니다");
+    this.code = code;
     await this.db.put(`rooms/${this.code}`, { info: this.info() });
     this.stopJoins = this.db.listen(`rooms/${this.code}/joins`, (d) => this.onJoins(d || {}));
+    this.heart = setInterval(() => this.db.patch(`rooms/${this.code}/info`, { alive: { ".sv": "timestamp" } }).catch(() => {}), 15000);
     this.unload = () => this.db.del(`rooms/${this.code}`, true);
     addEventListener("pagehide", this.unload);
     this.emitLobby();
     return this.code;
   }
+  /** room disappears from Firebase (nobody can join any more); P2P links stay until players leave */
+  destroyRoom() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    clearInterval(this.heart);
+    this.stopJoins?.();
+    this.db.del(`rooms/${this.code}`);
+  }
   info() {
-    return { ...this.cfg, host: this.name, state: this.state, n: 1 + this.connected().length, created: { ".sv": "timestamp" } };
+    return { ...this.cfg, host: this.name, state: this.state, n: 1 + this.connected().length, created: { ".sv": "timestamp" }, alive: { ".sv": "timestamp" } };
   }
   connected() {
     return [...this.peers.values()].filter((p) => p.open);
@@ -193,11 +215,11 @@ export class P2PHost {
     const list = this.players();
     this.on.lobby(list);
     if (this.state === "lobby") for (const p of this.connected()) send(p.rel, { t: "lobby", players: list, cfg: this.cfg, host: this.id });
-    this.db.patch(`rooms/${this.code}/info`, { n: 1 + this.connected().length, state: this.state }).catch(() => {});
+    if (!this.destroyed) this.db.patch(`rooms/${this.code}/info`, { n: 1 + this.connected().length, state: this.state }).catch(() => {});
   }
   onJoins(joins) {
     for (const [gid, j] of Object.entries(joins)) {
-      if (this.peers.has(gid) || !j || typeof j !== "object") continue;
+      if (this.peers.has(gid) || gid.startsWith("_") || !j || typeof j !== "object") continue;
       if (this.state !== "lobby") {
         this.db.put(`rooms/${this.code}/signal/${gid}/reject`, "started");
         this.db.del(`rooms/${this.code}/joins/${gid}`);
@@ -224,6 +246,7 @@ export class P2PHost {
         return;
       }
       if (m.t === "in") this.on.input(gid, m.i);
+      else if (m.t === "ping") send(p.rel, { t: "pong", c: m.c });
       else if (m.t === "leave") this.drop(gid);
     };
     p.rel.onmessage = p.fast.onmessage = onMsg;
@@ -268,9 +291,14 @@ export class P2PHost {
     try {
       p.pc.close();
     } catch {}
-    this.db.del(`rooms/${this.code}/signal/${gid}`);
-    this.db.del(`rooms/${this.code}/joins/${gid}`);
+    if (!this.destroyed) {
+      this.db.del(`rooms/${this.code}/signal/${gid}`);
+      this.db.del(`rooms/${this.code}/joins/${gid}`);
+    }
     if (p.open) this.on.left(gid, p.name);
+    if (this.destroyed) return;
+    // everyone else left during a race → close the room
+    if (this.state === "racing" && !this.connected().length) this.destroyRoom();
     this.emitLobby();
   }
   humans() {
@@ -302,21 +330,16 @@ export class P2PHost {
       if (this.sentFinal) return;
       this.sentFinal = true;
       for (const p of this.connected()) send(p.rel, msg);
+      this.destroyRoom(); // race over → room is gone
       return;
     }
     for (const p of this.connected()) if (p.fast.bufferedAmount < 65536) send(p.fast, msg);
   }
-  toLobby() {
-    this.state = "lobby";
-    this.startMsg = null;
-    this.emitLobby();
-  }
   close() {
     for (const p of this.connected()) send(p.rel, { t: "bye" });
     for (const gid of [...this.peers.keys()]) this.drop(gid);
-    this.stopJoins?.();
     removeEventListener("pagehide", this.unload);
-    return this.db.del(`rooms/${this.code}`);
+    this.destroyRoom();
   }
 }
 
@@ -330,15 +353,24 @@ export class P2PGuest {
     this.id = "g-" + makeId();
     this.base = null;
     this.inClock = 0;
+    this.events = [];
+    this.rttS = 0.1;
+  }
+  rtt() {
+    return this.rttS;
   }
   async join(code) {
     this.code = code;
+    const knock = await this.db.put(`rooms/${code}/joins/${this.id}`, { name: this.name, t: { ".sv": "timestamp" } });
+    const T = typeof knock?.t === "number" ? knock.t : ((await this.db.get(`rooms/${code}/joins/${this.id}`))?.t ?? Date.now());
     const info = await this.db.get(`rooms/${code}/info`);
-    if (!info || Date.now() - (info.created || 0) > ROOM_TTL) throw Error("방을 찾을 수 없습니다. 코드를 확인하세요.");
-    if (info.state !== "lobby") throw Error("이미 레이스가 시작된 방입니다.");
-    if (info.n >= info.count) throw Error("방이 가득 찼습니다.");
+    const bad = !info || T - (info.alive || info.created || 0) > ALIVE_MS ? "방을 찾을 수 없습니다. 방 번호를 확인하세요." : info.state !== "lobby" ? "이미 레이스가 시작된 방입니다." : info.n >= info.count ? "방이 가득 찼습니다." : "";
+    if (bad) {
+      await this.db.del(`rooms/${code}/joins/${this.id}`);
+      if (!info) await this.db.del(`rooms/${code}`); // remove the empty node we just created
+      throw Error(bad);
+    }
     this.cfg = info;
-    await this.db.put(`rooms/${code}/joins/${this.id}`, { name: this.name, t: { ".sv": "timestamp" } });
     this.unload = () => {
       this.db.del(`rooms/${this.code}/joins/${this.id}`, true);
       send(this.rel, { t: "leave" });
@@ -366,6 +398,7 @@ export class P2PGuest {
             ch.onopen = () => {
               clearTimeout(timer);
               this.stopSig?.();
+              this.pinger = setInterval(() => send(this.rel, { t: "ping", c: performance.now() }), 1000);
               resolve();
             };
           ch.onclose = () => this.lost();
@@ -397,16 +430,18 @@ export class P2PGuest {
       this.base = null;
       this.on.lobby(m.players, m.cfg, m.host);
     } else if (m.t === "start") {
-      this.base = { ...m.snap, events: [] };
+      this.events.length = 0;
+      this.base = { ...m.snap, events: this.events };
       this.on.start(this.base);
     } else if (m.t === "s" && this.base) {
-      const snap = decodeSnap(m, this.base);
-      this.base = { ...snap, events: this.base.events };
+      this.base = { ...decodeSnap(m, this.base), events: this.events };
       this.on.snap(this.base);
     } else if (m.t === "ev" && this.base) {
-      this.base.events.push(...m.e);
-      if (this.base.events.length > 160) this.base.events.splice(0, this.base.events.length - 160);
-      this.on.snap(this.base);
+      this.events.push(...m.e);
+      if (this.events.length > 160) this.events.splice(0, this.events.length - 160);
+    } else if (m.t === "pong") {
+      const r = (performance.now() - m.c) / 1000;
+      this.rttS = this.rttS * 0.8 + r * 0.2;
     } else if (m.t === "bye") this.lost("방장이 방을 닫았습니다.");
   }
   lost(msg = "방장과의 연결이 끊어졌습니다.") {
@@ -415,17 +450,20 @@ export class P2PGuest {
     this.on.bye(msg);
     this.close(false);
   }
-  /** inputs: unreliable channel ~30 Hz; command presses (item/reset) also over the reliable channel */
+  /** inputs: sent the moment they change (unreliable channel) + 20 Hz heartbeat; item/reset presses also reliably */
   input(i, dt, cmdChanged) {
     this.inClock += dt;
+    const key = `${i.gas}${i.brake}${i.steer}${i.drift}${i.use}${i.use2}${i.reset}`;
     if (cmdChanged) send(this.rel, { t: "in", i });
-    if (this.inClock >= 1 / 30) {
+    if (key !== this.lastKey || this.inClock >= 0.05) {
+      this.lastKey = key;
       this.inClock = 0;
       send(this.fast || this.rel, { t: "in", i });
     }
   }
   close(notify = true) {
     this.closed = true;
+    clearInterval(this.pinger);
     if (notify) send(this.rel, { t: "leave" });
     this.stopSig?.();
     removeEventListener("pagehide", this.unload);

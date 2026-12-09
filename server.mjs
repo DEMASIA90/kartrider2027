@@ -101,10 +101,10 @@ const server = http.createServer(async (req, res) => {
         let r;
         if (a === "/api/create") {
           if (rooms.size >= 100) return json(res, { error: "서버 방 한도" }, 503);
-          let c;
-          do {
-            c = code();
-          } while (rooms.has(c));
+          let c = String(b.room || "").toUpperCase();
+          if (c && !/^[A-Z0-9]{2,10}$/.test(c)) return json(res, { error: "방 번호는 영문/숫자 2~10자" }, 400);
+          if (c && rooms.has(c)) return json(res, { error: `방 번호 ${c} 는 사용 중입니다` }, 409);
+          while (!c || rooms.has(c)) c = code();
           r = {
             code: c,
             host: null,
