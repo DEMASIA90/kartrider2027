@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
-    <title>TURBO KART · Arcade Racing</title>
+    <title>KartRider · Arcade Racing</title>
     <script>
       // Do not force external-app redirects on startup: some mobile browsers block them.
       window.__inApp = /KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|everytimeApp|BAND\/| Line\//i.test(navigator.userAgent);
@@ -25,15 +25,15 @@
       #bootRetry[hidden] { display:none; }
       #boot:not([hidden]) ~ #brand { visibility:hidden; }
     </style>
-    <link rel="manifest" href="./manifest.webmanifest?v=0.10.0" />
+    <link rel="manifest" href="./manifest.webmanifest?v=0.12.0" />
     <meta name="theme-color" content="#101723" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="TURBO KART" />
+    <meta name="apple-mobile-web-app-title" content="KartRider" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" href="./icons/icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=0.10.0" />
+    <link rel="stylesheet" href="./style.css?v=0.12.0" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&amp;family=Noto+Sans+KR:wght@400;600;800&amp;display=swap" media="print" onload="this.media='all'" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -48,9 +48,9 @@
       <div id="inkfx"><i></i><i></i><i></i><i></i><i></i></div>
       <div id="flash"></div>
     </div>
-    <div id="boot" role="status" aria-live="polite">TURBO KART <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
+    <div id="boot" role="status" aria-live="polite">KartRider <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
     <header id="brand">
-      <span class="logo">TURBO<span>KART</span><i> / </i></span><span class="tag">ARCADE RACING CLUB · V0.10</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
+      <span class="logo-badge">KR</span><span class="logo">Kart<span>Rider</span></span><span class="tag">ARCADE RACING CLUB · V0.12</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
@@ -92,7 +92,7 @@
             </select></label
           >
         </div>
-        <div class="selector-row"><button id="kartBtn" class="map-btn"><canvas id="selectedKartThumb" width="320" height="180"></canvas><span><small>카트 선택</small><b id="selectedKartName">스프린트</b></span><i>▸</i></button><button id="mapBtn" class="map-btn"><canvas width="110" height="76"></canvas><span><small>맵 선택</small><b></b></span><i>▸</i></button></div>
+        <div class="selector-row"><button id="kartBtn" class="map-btn"><canvas id="selectedKartThumb" width="320" height="180"></canvas><span><small>차량 선택</small><b id="selectedKartName">크레스트</b></span><i>▸</i></button><button id="mapBtn" class="map-btn"><canvas width="110" height="76"></canvas><span><small>맵 선택</small><b></b></span><i>▸</i></button></div>
         <div class="audio-settings" aria-label="사운드 설정">
           <div class="audio-head"><button id="menuSound" type="button" aria-pressed="true">소리 ON</button><small id="audioState" aria-live="polite">첫 터치로 소리 시작</small></div>
           <div class="audio-sliders"><label for="musicVolume"><span>배경음악 <b id="musicVolumeValue">52%</b></span><input id="musicVolume" type="range" min="0" max="100" value="52" /></label><label for="sfxVolume"><span>효과음 <b id="sfxVolumeValue">80%</b></span><input id="sfxVolume" type="range" min="0" max="100" value="80" /></label></div>
@@ -119,12 +119,16 @@
       <div class="eyebrow">MULTIPLAYER / PRIVATE ROOM</div>
       <h2>출발 대기실</h2>
       <div class="room-display" id="roomDisplay"></div>
-      <button id="copyCode" class="secondary">방 코드 복사</button>
-      <p id="lobbyInfo"></p>
+      <div class="lobby-share">
+        <button id="shareCode" class="secondary">초대 보내기 <span>↗</span></button><button id="copyCode" class="secondary">링크 복사</button>
+      </div>
+      <div class="lobby-map">
+        <span><small>MAP</small><b id="lobbyInfo"></b></span><button id="lobbyMap" class="secondary hidden">맵 변경</button>
+      </div>
       <p id="lobbyStatus" class="hint"></p>
       <div id="players"></div>
       <button id="startOnline" class="primary">레이스 시작 ▶</button><button id="leave" class="secondary">나가기</button>
-      <p class="hint">친구는 초대 링크를 열거나 방 번호로 입장합니다. 빈 자리는 AI로 채워집니다. 레이스가 끝나거나 모두 나가면 방은 자동으로 사라집니다.</p>
+      <p class="hint">친구는 초대 링크를 열거나 방 번호로 입장합니다. 빈 자리는 AI로 채워집니다. 레이스가 끝나면 같은 방에서 '한 판 더'를 할 수 있고, 방장이 나가면 방은 사라집니다.</p>
     </section>
     <div id="hud" class="hidden">
       <div class="standings">
@@ -144,6 +148,7 @@
       </div>
       <div class="mini">
         <canvas id="minimap" width="240" height="180"></canvas>
+        <div id="netChip" class="net-chip"></div>
       </div>
       <div id="countdown"></div>
       <div id="banner"></div>
@@ -170,8 +175,8 @@
       <div id="touch">
         <!-- left thumb: ITEM1 · ITEM2 · DRIFT -->
         <div class="touch-left">
-          <button data-key="use" class="item">ITEM1</button><button data-key="use2" class="item">ITEM2</button
-          ><button data-key="drift">DRIFT</button>
+          <button data-key="drift">DRIFT</button><button data-key="use" class="item">ITEM1</button
+          ><button data-key="use2" class="item">ITEM2</button>
         </div>
         <!-- right thumb: analog stick (↑ accelerate, ↓ brake/reverse, ←→ steer, diagonals) -->
         <div id="stick"><div class="stick-base"><i></i><b class="up">▲</b><b class="down">▼</b><b class="left">◀</b><b class="right">▶</b><em></em></div></div>
@@ -181,14 +186,16 @@
       <div class="eyebrow">RACE COMPLETE / OFFICIAL RESULTS</div>
       <h2 id="resultTitle">FINISH!</h2>
       <div id="resultList"></div>
-      <button id="retry" class="primary">메뉴로 돌아가기</button>
+      <p id="resultNote" class="hint hidden"></p>
+      <button id="rematch" class="primary hidden">한 판 더 ▶</button>
+      <button id="retry" class="secondary">메뉴로 돌아가기</button>
     </section>
-    <div id="kartPicker" class="hidden" role="dialog" aria-modal="true" aria-label="카트 선택">
+    <div id="kartPicker" class="hidden" role="dialog" aria-modal="true" aria-label="차량 선택">
       <div class="picker-box garage-box">
-        <div class="picker-head"><div><small class="eyebrow">GARAGE / 10 KARTS</small><b>카트 선택</b></div><button id="kartClose" aria-label="닫기">✕</button></div>
+        <div class="picker-head"><div><small class="eyebrow">GARAGE / 9 CARS</small><b>차량 선택</b></div><button id="kartClose" aria-label="닫기">✕</button></div>
         <div class="garage-selected"><canvas id="garagePreview" width="320" height="180"></canvas><div><small id="garageType"></small><h2 id="garageName"></h2><p id="garageDesc"></p><div id="garageStats"></div></div></div>
         <div id="kartGrid"></div>
-        <button id="kartApply" class="primary">이 카트 선택 <span>✓</span></button>
+        <button id="kartApply" class="primary">이 차 선택 <span>✓</span></button>
       </div>
     </div>
     <div id="mapPicker" class="hidden">
@@ -227,8 +234,8 @@
         retry.onclick = function () { recover(true); };
         window.tkBootFailure = function (error) {
           if (!document.getElementById("boot")) return;
-          console.error("TURBO KART startup:", error);
-          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.10)";
+          console.error("KartRider startup:", error);
+          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.12)";
           retry.hidden = false;
           // One automatic retry, never an endless refresh loop. Do not erase offline assets automatically.
           if (navigator.onLine !== false && !params.has("tk-retry")) recover(false);
@@ -243,7 +250,7 @@
       })();
     </script>
     <script type="module">
-      import("./app.mjs?v=0.10.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
+      import("./app.mjs?v=0.12.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
     </script>
   </body>
 </html>

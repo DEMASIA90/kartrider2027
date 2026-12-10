@@ -1,7 +1,7 @@
-import { chaseCamera } from "./view-config.mjs?v=0.10.0";
-import { getKart, kartPhysics } from "./karts.mjs?v=0.10.0";
+import { chaseCamera } from "./view-config.mjs?v=0.12.0";
+import { getKart, kartPhysics } from "./karts.mjs?v=0.12.0";
 // TURBO KART — rendering. Three.js scene (terrain, sky, PBR karts, particles, bloom) with a 2D canvas fallback.
-import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.10.0";
+import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.12.0";
 
 export const hex = (n) => "#" + n.toString(16).padStart(6, "0");
 // Safari / older Android WebViews may not implement CanvasRenderingContext2D.roundRect.
@@ -907,126 +907,244 @@ function threeVisual(host, T, addons, initialQuality) {
     return o;
   }
 
+  // ---------------------------------------------------------------- cars (v0.12)
+  // Original road-car designs by body type. Side profile [z, y] (z forward), wheels cut out of the body.
+  //  L/W: length/width · wr: wheel radius · axles: [rear z, front z] · clear: underbody height
+  //  top: body silhouette from rear-bottom over the beltline to front-bottom
+  //  glass: [rear-bottom, rear-top, front-top, front-bottom] greenhouse (null = open top)
+  const CARS = {
+    suv: { L: 4.45, W: 1.95, wr: 0.5, axles: [-1.38, 1.42], clear: 0.34,
+      top: [[-2.2, 0.5], [-2.23, 0.98], [-2.14, 1.16], [1.32, 1.16], [2.02, 1.02], [2.2, 0.82], [2.23, 0.5]],
+      glass: [[-2.06, 1.16], [-1.86, 1.62], [0.42, 1.68], [1.3, 1.17]], lightY: 0.98, tailY: 1.04 },
+    roadster: { L: 4.05, W: 1.82, wr: 0.44, axles: [-1.22, 1.27], clear: 0.2,
+      top: [[-2.0, 0.4], [-2.03, 0.8], [-1.86, 0.92], [-0.6, 0.94], [0.32, 0.9], [1.62, 0.78], [1.98, 0.6], [2.03, 0.4]],
+      glass: null, lightY: 0.7, tailY: 0.82 },
+    truck: { L: 4.75, W: 1.76, wr: 0.42, axles: [-1.4, 1.56], clear: 0.36,
+      top: [[0.86, 0.46], [0.86, 1.3], [2.3, 1.3], [2.36, 1.0], [2.38, 0.46]],
+      glass: [[1.0, 1.3], [1.04, 1.9], [2.08, 1.93], [2.32, 1.3]], lightY: 0.86, tailY: 0.8, rear: -2.37 },
+    hatch: { L: 4.0, W: 1.8, wr: 0.44, axles: [-1.26, 1.3], clear: 0.28,
+      top: [[-1.96, 0.42], [-2.0, 0.96], [-1.9, 1.06], [1.24, 1.06], [1.84, 0.92], [1.99, 0.72], [2.02, 0.42]],
+      glass: [[-1.88, 1.06], [-1.74, 1.52], [0.34, 1.57], [1.2, 1.07]], lightY: 0.9, tailY: 1.0 },
+    van: { L: 5.05, W: 1.92, wr: 0.46, axles: [-1.62, 1.58], clear: 0.3,
+      top: [[-2.48, 0.44], [-2.52, 1.18], [-2.44, 1.22], [1.72, 1.22], [2.34, 1.02], [2.5, 0.76], [2.53, 0.44]],
+      glass: [[-2.44, 1.22], [-2.4, 1.9], [1.36, 1.95], [1.96, 1.23]], lightY: 1.02, tailY: 1.05 },
+    offroad: { L: 4.62, W: 1.96, wr: 0.53, axles: [-1.42, 1.46], clear: 0.44,
+      top: [[-2.26, 0.58], [-2.3, 1.26], [1.5, 1.26], [2.26, 1.2], [2.31, 0.58]],
+      glass: [[-2.16, 1.26], [-2.14, 1.94], [1.06, 1.96], [1.22, 1.27]], lightY: 1.0, tailY: 1.0 },
+    wedge: { L: 4.62, W: 2.06, wr: 0.46, axles: [-1.42, 1.46], clear: 0.16,
+      top: [[-2.28, 0.4], [-2.31, 0.88], [-1.02, 0.98], [1.28, 0.82], [2.16, 0.56], [2.33, 0.38]],
+      glass: [[-1.02, 0.98], [-0.42, 1.19], [0.26, 1.2], [1.28, 0.82]], lightY: 0.58, tailY: 0.8 },
+    midship: { L: 4.52, W: 2.0, wr: 0.46, axles: [-1.36, 1.42], clear: 0.18,
+      top: [[-2.22, 0.44], [-2.26, 0.82], [-2.02, 0.95], [-0.96, 1.02], [1.14, 0.88], [1.8, 0.72], [2.2, 0.55], [2.26, 0.4]],
+      glass: [[-0.96, 1.02], [-0.5, 1.23], [0.18, 1.25], [1.12, 0.89]], lightY: 0.66, tailY: 0.84 },
+    gt: { L: 4.72, W: 1.96, wr: 0.47, axles: [-1.46, 1.56], clear: 0.2,
+      top: [[-2.32, 0.42], [-2.36, 0.85], [-2.18, 0.96], [-1.9, 0.97], [0.7, 0.98], [1.06, 0.95], [2.12, 0.78], [2.36, 0.55], [2.38, 0.4]],
+      glass: [[-1.9, 0.97], [-0.95, 1.29], [-0.04, 1.31], [0.7, 0.98]], lightY: 0.72, tailY: 0.86 },
+  };
+  const carGeo = new Map();
+  function profileGeo(top, clear, wheels, depth) {
+    const sh = new T.Shape();
+    sh.moveTo(top[0][0], clear);
+    for (const [z, y] of top) sh.lineTo(z, y);
+    sh.lineTo(top.at(-1)[0], clear);
+    for (const [wz, cy, r] of [...wheels].sort((a, b) => b[0] - a[0])) {
+      if (wz + r > top.at(-1)[0] || wz - r < top[0][0]) continue;
+      sh.lineTo(wz + r, clear);
+      sh.absarc(wz, cy, r, 0, Math.PI, false);
+      sh.lineTo(wz - r, clear);
+    }
+    sh.lineTo(top[0][0], clear);
+    const bev = 0.07;
+    const g = new T.ExtrudeGeometry(sh, { depth: Math.max(0.1, depth - 2 * bev), bevelEnabled: true, bevelThickness: bev, bevelSize: 0.05, bevelSegments: 3, curveSegments: 14 });
+    g.translate(0, 0, -(depth - 2 * bev) / 2);
+    g.rotateY(-Math.PI / 2);
+    g.computeVertexNormals();
+    shared.add(g);
+    return g;
+  }
+  function polyGeo(pts, depth, bev = 0.04) {
+    const sh = new T.Shape();
+    sh.moveTo(pts[0][0], pts[0][1]);
+    for (const [z, y] of pts.slice(1)) sh.lineTo(z, y);
+    sh.closePath();
+    const g = new T.ExtrudeGeometry(sh, { depth: Math.max(0.05, depth - 2 * bev), bevelEnabled: true, bevelThickness: bev, bevelSize: bev * 0.8, bevelSegments: 2 });
+    g.translate(0, 0, -(depth - 2 * bev) / 2);
+    g.rotateY(-Math.PI / 2);
+    g.computeVertexNormals();
+    shared.add(g);
+    return g;
+  }
+  function carGeometries(shape) {
+    if (carGeo.has(shape)) return carGeo.get(shape);
+    const c = CARS[shape] || CARS.suv;
+    const wheels = c.axles.map((z) => [z, c.wr, c.wr + 0.07]);
+    const out = { body: profileGeo(c.top, c.clear, wheels, c.W) };
+    if (c.glass) {
+      const [a, b, f, d] = c.glass;
+      out.glass = polyGeo(c.glass, c.W - 0.16, 0.03);
+      // roof panel over the glass (paint), slightly overhanging
+      const t = 0.07;
+      out.roof = polyGeo([[b[0] - 0.04, b[1] - 0.02], [f[0] + 0.04, f[1] - 0.02], [f[0] + 0.02, f[1] + t], [b[0] - 0.02, b[1] + t]], c.W - 0.1, 0.03);
+    }
+    carGeo.set(shape, out);
+    return out;
+  }
+  const glassMat = new T.MeshPhysicalMaterial({ color: 0x14202c, metalness: 0.3, roughness: 0.06, clearcoat: 1, transparent: true, opacity: 0.92 });
+  const trimMat = std(0x0e1116, 0.2, 0.7);
+  const seatMat = std(0x3a2a22, 0.05, 0.8);
+
   function makeCar(r) {
     const g = new T.Group();
     scene.add(g);
     const model = getKart(r.kart);
-    const paint = new T.MeshPhysicalMaterial({ color: r.kart ? model.color : r.color, metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 });
-    const suit = std(r.color, 0.05, 0.62);
-    const white = std(model.accent, 0.1, 0.35);
+    const paint = new T.MeshPhysicalMaterial({ color: r.kart ? model.color : r.color, metalness: 0.45, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.06 });
+    const white = std(model.accent, 0.3, 0.35);
     const tail = glow(0xff2a3a, 1.6);
     const root = new T.Group(); // pitch/roll/flip
     g.add(root);
     const body = new T.Group(); // bounce
     root.add(body);
-    const shape = model.shape;
-    const B = (m,x,y,z,w,h,l) => mesh(box,m,body,x,y,z,w,h,l);
-    const E = (m,x,y,z,w,h,l) => mesh(sphere,m,body,x,y,z,w,h,l);
-    const C = (m,x,y,z,w,h,l) => mesh(cyl,m,body,x,y,z,w,h,l);
-    const aero = ['formula','rocket','stealth'].includes(shape);
-    const truck = shape === 'truck', buggy = shape === 'buggy', bubble = shape === 'bubble', beetle = shape === 'beetle', rally = shape === 'rally', roadster = shape === 'roadster';
-    B(darkMat,0,.29,0,1.55,.16,2.8);
-    if (shape === 'classic') mesh(KG.body, paint, body);
-    else if (aero) {
-      mesh(KG.body,paint,body,0,-.03,.16,.72,.78,1.14);
-      B(paint,0,.47,.82,.70,.22,1.65);
-      B(white,0,.62,1.32,.25,.04,.76);
-      if(shape==='stealth') {
-        for(const side of [-1,1]) B(paint,side*.64,.49,.1,.60,.22,2.4).rotation.y=side*.19;
-        B(white,0,.57,1.63,1.2,.055,.12);
+    const shape = CARS[model.shape] ? model.shape : "suv";
+    const c = CARS[shape];
+    const G = carGeometries(shape);
+    const B = (m, x, y, z, w, h, l) => mesh(box, m, body, x, y, z, w, h, l);
+    const E = (m, x, y, z, w, h, l) => mesh(sphere, m, body, x, y, z, w, h, l);
+    const Cy = (m, x, y, z, w, h, l) => mesh(cyl, m, body, x, y, z, w, h, l);
+    const rear = c.rear ?? c.top[0][0],
+      front = c.top.at(-1)[0],
+      hw = c.W / 2;
+    // body shell, glass, roof
+    mesh(G.body, paint, body);
+    if (G.glass) mesh(G.glass, glassMat, body);
+    if (G.roof) mesh(G.roof, paint, body);
+    // underbody + bumpers
+    B(trimMat, 0, c.clear + 0.05, (rear + front) / 2, c.W - 0.25, 0.1, c.L - 0.5);
+    B(trimMat, 0, c.clear + 0.1, front - 0.02, c.W - 0.1, 0.16, 0.12);
+    B(trimMat, 0, c.clear + 0.1, rear + 0.02, c.W - 0.1, 0.16, 0.12);
+    // body surface z at a given height (front / rear), so lamps sit flush on sloped noses
+    const surf = (y, dir) => {
+      const pts = dir > 0 ? c.top.slice().reverse() : c.top;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [z0, y0] = pts[i], [z1, y1] = pts[i + 1];
+        if ((y - y0) * (y - y1) <= 0 && y0 !== y1) return z0 + ((y - y0) / (y1 - y0)) * (z1 - z0);
       }
-      if(shape==='rocket') for(const side of [-1,1]) {
-        C(chromeMat,side*.73,.74,-.93,.35,1.45,.35).rotation.x=Math.PI/2;
-        C(white,side*.73,.74,-1.62,.30,.14,.30).rotation.x=Math.PI/2;
-        B(paint,side*.83,1.03,-1.08,.10,.75,.64).rotation.x=-.3;
+      return dir > 0 ? front : rear;
+    };
+    const fz = surf(c.lightY, 1) + 0.035,
+      rz = c.rear ?? surf(c.tailY, -1) - 0.035;
+    // lights: head (front corners), tail (rear strip, brightens when braking)
+    for (const side of [-1, 1]) {
+      if (shape === "offroad") Cy(headMat, side * (hw - 0.34), c.lightY, fz, 0.15, 0.06, 0.15).rotation.x = Math.PI / 2;
+      else {
+        const sporty = ["wedge", "midship", "gt", "roadster"].includes(shape);
+        B(headMat, side * (hw - 0.34), c.lightY, fz, sporty ? 0.46 : 0.42, sporty ? 0.07 : 0.11, 0.05);
       }
-    } else if(truck) {
-      B(paint,0,.66,0,1.83,.54,2.88); B(darkMat,0,.97,1.0,1.55,.35,.95);
-      B(white,0,.97,1.57,1.38,.18,.10); B(darkMat,0,.51,1.7,1.94,.26,.23);
-      for(const side of [-1,1]) {B(paint,side*.94,.89,-.46,.28,.65,1.1); B(white,side*.76,.96,.9,.17,.15,.48);}
-    } else if(buggy) {
-      B(paint,0,.47,.66,.92,.25,1.75); B(paint,0,.61,-.85,1.12,.38,1.1);
-      for(const side of [-1,1]) {B(white,side*.65,.84,-.36,.11,.95,.11).rotation.z=side*.25; B(darkMat,side*.73,.43,.10,.09,.10,2.8);}
-      B(white,0,1.27,-.36,1.15,.10,.16);
-    } else if(bubble || beetle) {
-      E(paint,0,.57,.05,bubble?1.08:.94,bubble?.47:.41,1.55);
-      E(white,0,.68,1.04,.57,.22,.65);
-      if(bubble) {E(paint,0,.98,-.86,.72,.48,.64); E(white,0,.98,-1.35,.40,.25,.12);}
-      else for(const side of [-1,1]) for(const z of [-1.02,1.08]) E(paint,side*.98,.66,z,.43,.42,.68);
-    } else if(rally) {
-      B(paint,0,.60,.04,1.62,.46,2.95); B(white,0,.86,.82,1.45,.055,.72);
-      B(paint,0,.88,-.93,1.46,.35,.96);
-      for(const side of [-1,1]) { B(darkMat,side*.91,.68,.04,.25,.31,2.42); B(white,side*.67,.94,1.06,.30,.15,.15); }
-    } else if(roadster) {
-      E(paint,0,.55,0,1.02,.35,1.63); B(white,0,.81,.8,.23,.035,1.15);
-      for(const side of [-1,1]) E(paint,side*.77,.61,-.87,.32,.37,.68);
-      B(darkMat,0,.89,.56,.98,.11,.14).rotation.x=-.35;
+      const tl = B(tail, side * (hw - 0.3), c.tailY, rz, 0.44, 0.08, 0.05);
+      tl.userData.tail = true;
     }
-    for (const side of [-1, 1]) {
-      if(shape==='classic' || shape==='formula') mesh(KG.pod,paint,body,side*.86,.5,-.05,aero?.72:1,aero?.65:1,1);
-      if(shape==='classic') B(white,side*.6,.7,1.05,.26,.04,.9);
-      E(headMat,side*(truck?.66:.45),truck?.94:.60,1.62,.14,.09,.06);
-      const tl=B(tail,side*.55,.78,-1.62,.32,.10,.05); tl.userData.tail=true;
-      C(chromeMat,side*.34,.56,-1.66,.11,.42,.11).rotation.x=Math.PI/2;
-      C(darkMat,side*.34,.56,-1.88,.075,.02,.075).rotation.x=Math.PI/2;
-      if(['classic','formula','rally','stealth'].includes(shape)) B(darkMat,side*.70,1.12,-1.42,.08,.37,.38);
+    if (["wedge", "midship", "gt", "suv"].includes(shape)) B(tail, 0, c.tailY, rz, c.W - 1.1, 0.03, 0.04); // light bar
+    // grille, plate
+    const grille = { suv: [1.0, 0.36], van: [1.0, 0.3], offroad: [1.1, 0.34], truck: [0.9, 0.2], hatch: [0.8, 0.22], gt: [0.85, 0.24] }[shape];
+    if (grille) B(trimMat, 0, c.lightY - 0.18, surf(c.lightY - 0.18, 1) + 0.03, grille[0], grille[1], 0.05);
+    else B(trimMat, 0, c.clear + 0.22, surf(c.clear + 0.22, 1) + 0.03, c.W * 0.55, 0.12, 0.05); // low intake (sports cars)
+    B(white, 0, c.clear + 0.3, (c.rear ?? surf(c.clear + 0.3, -1)) - 0.03, 0.5, 0.12, 0.02);
+    // mirrors
+    if (c.glass) {
+      const [, , , fb] = c.glass;
+      for (const side of [-1, 1]) B(paint, side * (hw + 0.08), fb[1] + 0.12, fb[0] - 0.2, 0.18, 0.1, 0.14);
     }
-    if(['classic','formula','rally','stealth'].includes(shape)) mesh(KG.wing,paint,body,0,shape==='formula'?1.34:1.31,-1.42,shape==='formula'?1.25:1,1,shape==='stealth'?1.45:1);
-    B(darkMat,0,.38,1.66,shape==='formula'?2.05:1.75,.18,.22);
-    B(darkMat,0,.42,-1.64,1.7,.20,.20);
-    if(shape==='classic') C(white,0,.71,1.2,.2,.02,.2);
-    B(chromeMat,0,.98,-1.05,.55,.20,.40);
-    // driver
-    const driver = new T.Group();
-    driver.position.set(0, 0.62, -0.28);
-    body.add(driver);
-    mesh(KG.torso, suit, driver, 0, 0.42, 0, 1, 1, 0.9);
-    const head = new T.Group();
-    head.position.set(0, 1.12, 0.06);
-    driver.add(head);
-    mesh(sphere, skinMat, head, 0, 0, 0, 0.52, 0.5, 0.52);
-    mesh(KG.helmet, paint, head, 0, 0.02, -0.02, 1, 1, 1);
-    const vz = mesh(KG.visor, visorMat, head, 0, 0.0, 0.0, 1, 1, 1);
-    vz.rotation.y = 0;
-    mesh(box, white, head, 0, 0.52, -0.05, 0.08, 0.12, 0.7);
-    for (const side of [-1, 1]) {
-      const arm = mesh(KG.torso, suit, driver, side * 0.34, 0.45, 0.32, 0.32, 0.72, 0.32);
-      arm.rotation.x = 1.15;
-      arm.rotation.z = side * -0.25;
-      mesh(sphere, white, driver, side * 0.25, 0.42, 0.72, 0.12, 0.12, 0.12);
+    // body-type details
+    if (shape === "roadster") {
+      B(trimMat, 0, 0.93, -0.16, c.W - 0.42, 0.05, 1.0); // cockpit opening
+      for (const side of [-1, 1]) {
+        B(seatMat, side * 0.4, 1.05, -0.38, 0.5, 0.26, 0.45);
+        B(seatMat, side * 0.4, 1.28, -0.62, 0.42, 0.42, 0.12).rotation.x = -0.15;
+        Cy(chromeMat, side * 0.4, 1.32, -0.82, 0.07, 0.5, 0.07);
+      }
+      mesh(polyGeo([[0.3, 0.9], [0.06, 1.24], [0.12, 1.26], [0.4, 0.92]], c.W - 0.28, 0.02), glassMat, body);
+      mesh(cyl, trimMat, body, 0, 1.0, 0.15, 0.26, 0.04, 0.26).rotation.x = -1.1; // steering wheel
+    } else if (shape === "truck") {
+      B(trimMat, 0, 0.62, -0.3, 0.9, 0.22, 3.9); // chassis rail
+      B(trimMat, 0, 0.86, -0.75, c.W, 0.08, 3.2); // bed floor
+      for (const side of [-1, 1]) B(white, side * (hw - 0.03), 1.08, -0.75, 0.06, 0.46, 3.2);
+      B(white, 0, 1.08, -2.33, c.W, 0.46, 0.06); // tailgate
+      B(white, 0, 1.08, 0.83, c.W, 0.46, 0.06); // headboard
+      B(white, 0, 1.55, 0.83, c.W - 0.3, 0.08, 0.05);
+      B(paint, 0, 1.05, 2.36, c.W - 0.3, 0.12, 0.04); // front panel trim
+    } else if (shape === "hatch") {
+      B(paint, 0, 1.6, -1.72, c.W - 0.5, 0.06, 0.34).rotation.x = 0.15; // roof spoiler
+      for (const side of [-1, 1]) Cy(chromeMat, side * 0.45, 0.42, rear - 0.05, 0.09, 0.2, 0.09).rotation.x = Math.PI / 2;
+    } else if (shape === "van") {
+      for (const side of [-1, 1]) {
+        B(trimMat, side * (hw + 0.005), 0.75, -0.2, 0.02, 0.9, 0.025); // sliding door line
+        B(trimMat, side * (hw + 0.005), 1.0, 0.45, 0.02, 0.05, 0.3); // door handle
+      }
+      for (const side of [-1, 1]) B(trimMat, side * 0.6, 2.0, -0.4, 0.06, 0.05, 3.2); // roof rails
+    } else if (shape === "offroad") {
+      for (const side of [-1, 1]) {
+        for (const z of c.axles) B(trimMat, side * (hw + 0.06), c.wr + 0.55, z, 0.16, 0.12, c.wr * 2 + 0.4); // fender flares
+        B(trimMat, side * (hw + 0.05), c.clear + 0.05, 0.02, 0.22, 0.06, 1.6); // side step
+        B(trimMat, side * 0.72, 2.03, -0.5, 0.07, 0.07, 2.9); // roof rails
+      }
+      const spare = mesh(KG.tire, tireMat, body, 0, 1.05, rear - 0.18, c.wr * 2.05, c.wr * 2.05, c.wr * 2.05); // spare wheel on the back door
+      spare.rotation.y = Math.PI / 2;
+      B(trimMat, 0, 1.0, front + 0.02, 1.3, 0.05, 0.05);
+    } else if (shape === "wedge") {
+      for (const side of [-1, 1]) {
+        B(trimMat, side * (hw - 0.02), 0.62, -1.05, 0.06, 0.34, 0.85).rotation.y = side * 0.1; // side intakes
+        B(trimMat, side * 0.6, 1.0, -1.65, 0.5, 0.04, 0.5); // engine-cover louvres
+      }
+      B(trimMat, 0, 1.16, -2.08, c.W - 0.25, 0.05, 0.42); // rear wing
+      for (const side of [-1, 1]) B(trimMat, side * 0.7, 1.02, -2.05, 0.05, 0.22, 0.16);
+      Cy(chromeMat, 0, 0.42, rear - 0.05, 0.16, 0.2, 0.16).rotation.x = Math.PI / 2;
+    } else if (shape === "midship") {
+      for (const side of [-1, 1]) {
+        B(trimMat, side * (hw - 0.01), 0.68, -0.85, 0.04, 0.24, 0.6); // side scoops
+        Cy(chromeMat, side * 0.32, 0.36, rear - 0.04, 0.1, 0.18, 0.1).rotation.x = Math.PI / 2;
+      }
+      B(trimMat, 0, 0.3, rear + 0.1, c.W - 0.5, 0.12, 0.3); // diffuser
+      B(paint, 0, 0.98, -2.12, c.W - 0.6, 0.04, 0.18); // lip spoiler
+    } else if (shape === "gt") {
+      B(paint, 0, 0.99, -2.24, c.W - 0.5, 0.04, 0.16); // ducktail
+      for (const side of [-1, 1]) Cy(chromeMat, side * 0.42, 0.36, rear - 0.04, 0.1, 0.18, 0.1).rotation.x = Math.PI / 2;
+      B(trimMat, 0, 0.99, 1.2, 0.5, 0.02, 0.6); // bonnet vent
+    } else if (shape === "suv") {
+      for (const side of [-1, 1]) B(trimMat, side * 0.68, 1.77, -0.7, 0.06, 0.06, 2.2); // roof rails
+      B(chromeMat, 0, c.clear + 0.12, front + 0.03, 1.1, 0.05, 0.04); // skid plate
+      for (const side of [-1, 1]) Cy(chromeMat, side * 0.55, 0.42, rear - 0.04, 0.1, 0.18, 0.1).rotation.x = Math.PI / 2;
     }
-    const wheelRing = mesh(KG.ring, darkMat, driver, 0, 0.4, 0.78);
-    wheelRing.rotation.x = 0.5;
-    // wheels
+    // wheels (inside the arches)
     const wheels = [];
+    const sc = c.wr / 0.48;
     for (const side of [-1, 1])
-      for (const z of [-1.02, 1.08]) {
+      for (const z of c.axles) {
         const pivot = new T.Group();
-        const sc = (z < 0 ? 1.08 : 0.95) * (truck ? 1.20 : buggy ? 1.16 : aero ? .88 : 1);
-        pivot.position.set(side * (truck || buggy ? 1.10 : .98), 0.47 * sc, z);
+        pivot.position.set(side * (hw - 0.09), c.wr, z); // tyres reach the body sides (visible from behind, like a real car)
         body.add(pivot);
         const spin = new T.Group();
         pivot.add(spin);
-        mesh(KG.tire, tireMat, spin, 0, 0, 0, sc, sc, sc);
-        mesh(KG.rim, chromeMat, spin, 0, 0, 0, sc, sc, sc);
-        mesh(KG.hub, paint, spin, 0, 0, 0, sc, sc, sc);
-        for (let k = 0; k < 3; k++) mesh(box, darkMat, spin, side * 0.18, 0, 0, 0.04, 0.46 * sc, 0.07, false).rotation.x = (k * Math.PI) / 3;
-        wheels.push({ pivot, spin, front: z > 0, side, z, r: 0.48 * sc });
+        mesh(KG.tire, tireMat, spin, 0, 0, 0, 1.18, sc, sc);
+        mesh(KG.rim, chromeMat, spin, 0, 0, 0, 1.12, sc, sc);
+        mesh(KG.hub, darkMat, spin, 0, 0, 0, 1, sc * 0.8, sc * 0.8);
+        for (let k = 0; k < 5; k++) mesh(box, darkMat, spin, side * 0.22, 0, 0, 0.04, 0.5 * sc, 0.06, false).rotation.x = (k * Math.PI) / 5;
+        wheels.push({ pivot, spin, front: z > 0, side, z, r: c.wr });
       }
     // boost flames
     const flames = [];
+    const height = Math.max(...c.top.map((p) => p[1]), ...(c.glass || []).map((p) => p[1] + 0.07));
     for (const side of [-1, 1]) {
       const m = flameMat(0xfff3c0, 0xff5a12);
-      const f = mesh(KG.flame, m, body, side * 0.34, 0.56, -2.45, 1, 1, 1, false);
+      const f = mesh(KG.flame, m, body, side * 0.36, 0.42, rear - 0.6, 1, 1, 1, false);
       f.rotation.x = -Math.PI / 2;
       f.renderOrder = 7;
       flames.push(f);
     }
-    const shield = mesh(sphere, bubbleMat(0x52ffc3, 1), g, 0, 1.1, 0, 2.1, 1.85, 2.6, false);
+    const bub = [c.W * 1.2, Math.max(1.85, height * 1.25), c.L * 0.66];
+    const shield = mesh(sphere, bubbleMat(0x52ffc3, 1), g, 0, height * 0.55, 0, ...bub, false);
     shield.renderOrder = 8;
-    const trap = mesh(sphere, bubbleMat(0x4ad3ff, 0), g, 0, 1.2, 0, 2.3, 2.2, 2.6, false);
+    const trap = mesh(sphere, bubbleMat(0x4ad3ff, 0), g, 0, height * 0.6, 0, bub[0] * 1.08, bub[1] * 1.1, bub[2] * 1.02, false);
     trap.renderOrder = 8;
-    const blob = new T.Mesh(new T.PlaneGeometry(3.2, 4.4), blobMat);
+    const blob = new T.Mesh(new T.PlaneGeometry(c.W * 1.65, c.L * 1.15), blobMat);
     blob.rotation.x = -Math.PI / 2;
     blob.renderOrder = 1;
     scene.add(blob);
@@ -1035,9 +1153,10 @@ function threeVisual(host, T, addons, initialQuality) {
     label.scale.set(3.4, 0.85, 1);
     label.renderOrder = 20;
     scene.add(label);
-    disposables.push(paint, suit, white, tail, shield.material, trap.material, label.material, ...flames.map((f) => f.material));
+    disposables.push(paint, white, tail, shield.material, trap.material, label.material, ...flames.map((f) => f.material));
     return {
-      g, root, body, head, wheels, flames, shield, trap, blob, label, tail, name: r.name,
+      g, root, body, wheels, flames, shield, trap, blob, label, tail, name: r.name,
+      rearZ: rear, labelY: height + 1.25, bub,
       vy: 0, bounce: 0, bounceV: 0, pitch: 0, roll: 0, prevYaw: r.yaw, steerVis: 0, flame: 0, lastSkid: [null, null],
       spinAngle: 0, flip: 0, hitKind: "", sparkT: 0, splashed: false, y: r.y, lastY: r.y, ib: 0,
     };
@@ -1049,7 +1168,7 @@ function threeVisual(host, T, addons, initialQuality) {
     try {
       renderer.setPixelRatio(1); renderer.setSize(320,180,false); renderer.shadowMap.enabled=false; renderer.toneMappingExposure=1.25;
       const cam = new T.PerspectiveCamera(36,320/180,.1,50);
-      cam.position.set(5.4,3.8,7.0); cam.lookAt(0,.85,0);
+      cam.position.set(4.7,2.5,5.9); cam.lookAt(0,.72,-.15);
       for(const [model, canvas] of entries) {
         const start = disposables.length;
         scene = new T.Scene(); scene.background = new T.Color(0x142438);
@@ -1661,7 +1780,7 @@ function threeVisual(host, T, addons, initialQuality) {
         mesh(box, accentMat, gate, side * (W2 + 1.6), 3.6, 0, 1.26, 5.2, 1.46);
       }
       mesh(box, darkMat, gate, 0, 8.6, 0, W + 4.6, 2.2, 1.6);
-      const bt = textTex("TURBO KART  ·  START / FINISH", "#edff50", "#152238", 1024, 128);
+      const bt = textTex("KARTRIDER  ·  START / FINISH", "#edff50", "#152238", 1024, 128);
       const bm = new T.MeshBasicMaterial({ map: bt });
       bm.color.setScalar(1.4);
       disposables.push(bt, bm);
@@ -1984,9 +2103,14 @@ function threeVisual(host, T, addons, initialQuality) {
   }
 
   // ---------------------------------------------------------------- frame
+  let renderScale = 1; // lowered automatically when the frame rate drops
+  function setRenderScale(k) {
+    renderScale = clamp(k, 0.5, 1);
+    setQuality(quality);
+  }
   function setQuality(q) {
     quality = q;
-    const pr = q === "high" ? Math.min(devicePixelRatio, 2) : q === "medium" ? Math.min(devicePixelRatio, 1.25) : 1;
+    const pr = (q === "high" ? Math.min(devicePixelRatio, 2) : q === "medium" ? Math.min(devicePixelRatio, 1.25) : 1) * renderScale;
     renderer.setPixelRatio(pr);
     if (sun) {
       sun.castShadow = q !== "low";
@@ -2043,8 +2167,12 @@ function threeVisual(host, T, addons, initialQuality) {
     for (const e of s.events || [])
       if (e.id > lastEvent) {
         lastEvent = e.id;
+        // my own movement effects were already shown from my device (owner-authoritative online play)
+        if (e.relay && e.player === id) continue;
         onEvent(e, s, id);
       }
+    // effects produced on this device for my own kart (shown instantly, no network wait)
+    for (const e of s.localEvents || []) onEvent(e, s, id);
 
     // ---- karts
     for (const r of s.racers) {
@@ -2093,8 +2221,6 @@ function threeVisual(host, T, addons, initialQuality) {
       o.g.visible = menu || r.id === id || o.g.position.distanceTo(camera.position) > 3.6;
       const sc = r.shrink > 0 ? 0.55 : 1;
       o.g.scale.setScalar(o.g.scale.x + (sc - o.g.scale.x) * Math.min(1, dt * 8));
-      o.head.rotation.y = o.steerVis * 0.9;
-      o.head.rotation.z = -o.roll * 0.6;
       for (const wh of o.wheels) {
         wh.spin.rotation.x += (r.speed * dt) / wh.r;
         wh.pivot.rotation.y = wh.front ? clamp(o.steerVis * 1.2 + (r.drift ? -driftAng * 1.2 : 0), -0.5, 0.5) : 0;
@@ -2112,7 +2238,7 @@ function threeVisual(host, T, addons, initialQuality) {
         f.material.uniforms.outer.value.set(blue ? 0x2a8cff : r.boostKind === "pad" ? 0xff8a00 : 0xff4a12);
         const L = 1 + o.flame * (0.6 + Math.sin(clock * 40 + f.id) * 0.15);
         f.scale.set(1, L, 1);
-        f.position.z = -1.85 - 0.65 * L;
+        f.position.z = o.rearZ - 0.05 - 0.65 * L;
       }
       o.tail.color.set(0xff2a3a).multiplyScalar(r.speed < 4 || (r.drift && r.speed > 10) ? 3 : 1.4);
       // bubbles
@@ -2124,7 +2250,7 @@ function threeVisual(host, T, addons, initialQuality) {
       o.trap.visible = r.trap > 0;
       if (o.trap.visible) {
         const wob = 1 + Math.sin(clock * 6) * 0.04;
-        o.trap.scale.set(2.3 * wob, 2.2 / wob, 2.6 * wob);
+        o.trap.scale.set(o.bub[0] * 1.08 * wob, (o.bub[1] * 1.1) / wob, o.bub[2] * 1.02 * wob);
         o.trap.position.y = 1.2 + o.body.position.y;
       }
       // blob shadow
@@ -2138,7 +2264,7 @@ function threeVisual(host, T, addons, initialQuality) {
       // name tag (frameless, translucent)
       o.label.visible = !menu && r.id !== id;
       if (o.label.visible) {
-        o.label.position.set(o.g.position.x, o.g.position.y + 3.1 * sc + o.body.position.y, o.g.position.z);
+        o.label.position.set(o.g.position.x, o.g.position.y + o.labelY * sc + o.body.position.y, o.g.position.z);
         const dist = camera.position.distanceTo(o.label.position);
         o.label.material.opacity = 0.58 * smoothstep(4, 9, dist) * (1 - smoothstep(70, 110, dist));
         const ls = clamp(dist / 22, 0.75, 2.2);
@@ -2367,6 +2493,10 @@ function threeVisual(host, T, addons, initialQuality) {
     build,
     render,
     setQuality,
+    setRenderScale,
+    get renderScale() {
+      return renderScale;
+    },
     kartThumbnails,
   };
 }
@@ -2649,7 +2779,7 @@ const SCENERY = {
     instanced(cyl, std(0x3a4150, 0.6, 0.4), poles);
     instanced(box, glow(0xffe1a8, 4), bulbs, { shadow: false });
     // neon signs
-    const words = ["TURBO", "KART", "부스터", "NEON", "DRIFT", "24H", "카트", "GO!"];
+    const words = ["KART", "RIDER", "부스터", "NEON", "DRIFT", "24H", "카트", "GO!"];
     const neonCols = ["#ff3df2", "#2fe6ff", "#ffe14a", "#7dff6a"];
     for (let i = 0; i < 14; i++) {
       const s = (t.length * i) / 14 + 20,

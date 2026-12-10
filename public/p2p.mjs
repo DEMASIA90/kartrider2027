@@ -1,10 +1,14 @@
-import { safeKart } from "./karts.mjs?v=0.10.0";
+import { safeKart } from "./karts.mjs?v=0.12.0";
 // TURBO KART — serverless online play.
 // The host's browser runs the race (same code as solo) and talks to every guest over WebRTC DataChannels.
 // Firebase Realtime Database is only used as a tiny "signaling" mailbox (room code, offer/answer),
 // through its REST API — no Firebase SDK needed.
 //
-//  rooms/{CODE}/info            { map, laps, count, difficulty, host, state: "lobby"|"racing", n, created, alive }
+//  rooms/{CODE}/info            { map, laps, count, difficulty, host, state: "lobby"|"racing"|"results", n, created, alive }
+//
+// v0.11 owner-authoritative karts: each guest simulates its own kart and sends its state ("st", ~30 Hz);
+// the host keeps the world (items, hazards, AI, laps, ranking) and sends back effects ("fx").
+// The room survives the end of a race so the same group can play again ("한 판 더").
 //  rooms/{CODE}/joins/{gid}     { name, t }                       ← guest knocks
 //  rooms/{CODE}/signal/{gid}    { offer, answer, reject }         ← SDP exchange (non-trickle ICE)
 
@@ -12,6 +16,7 @@ const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const makeCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
 const makeId = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 const SEND_HZ = 20;
+const STATE_HZ = 30; // guest → host: own kart state
 const ALIVE_MS = 45000; // a room whose host stopped sending heartbeats for this long is dead
 export const validCode = (c) => /^[A-Z0-9]{2,10}$/.test(c);
 
@@ -191,6 +196,7 @@ export class P2PHost {
     await this.db.put(`rooms/${this.code}`, { info: this.info() });
     this.stopJoins = this.db.listen(`rooms/${this.code}/joins`, (d) => this.onJoins(d || {}));
     this.heart = setInterval(() => this.db.patch(`rooms/${this.code}/info`, { alive: { ".sv": "timestamp" } }).catch(() => {}), 15000);
+    this.lobbyTick = setInterval(() => this.state === "lobby" && this.connected().length && this.emitLobby(false), 2000); // ping refresh
     this.unload = () => this.db.del(`rooms/${this.code}`, true);
     addEventListener("pagehide", this.unload);
     this.emitLobby();
@@ -201,6 +207,7 @@ export class P2PHost {
     if (this.destroyed) return;
     this.destroyed = true;
     clearInterval(this.heart);
+    clearInterval(this.lobbyTick);
     this.stopJoins?.();
     this.db.del(`rooms/${this.code}`);
   }
@@ -211,13 +218,41 @@ export class P2PHost {
     return [...this.peers.values()].filter((p) => p.open);
   }
   players() {
-    return [{ id: this.id, name: this.name, kart: this.kart, online: true }, ...[...this.peers.values()].map((p) => ({ id: p.id, name: p.name, kart: p.kart, online: p.open }))];
+    return [
+      { id: this.id, name: this.name, kart: this.kart, online: true, rtt: 0 },
+      ...[...this.peers.values()].map((p) => ({ id: p.id, name: p.name, kart: p.kart, online: p.open, rtt: p.rtt ?? null })),
+    ];
   }
-  emitLobby() {
+  /** fb=false: only refresh the players' screens (ping), no Firebase write */
+  emitLobby(fb = true) {
     const list = this.players();
     this.on.lobby(list);
     if (this.state === "lobby") for (const p of this.connected()) send(p.rel, { t: "lobby", players: list, cfg: this.cfg, host: this.id });
-    if (!this.destroyed) this.db.patch(`rooms/${this.code}/info`, { n: 1 + this.connected().length, state: this.state }).catch(() => {});
+    if (fb && !this.destroyed) this.db.patch(`rooms/${this.code}/info`, { n: 1 + this.connected().length, state: this.state, map: this.cfg.map, laps: this.cfg.laps }).catch(() => {});
+  }
+  /** host changed the map in the lobby */
+  setMap(map) {
+    if (this.state !== "lobby") return;
+    this.cfg = { ...this.cfg, map };
+    this.emitLobby();
+  }
+  /** "한 판 더": everyone goes back to this room's lobby */
+  rematch() {
+    if (this.destroyed) return false;
+    this.state = "lobby";
+    this.startMsg = null;
+    this.sentFinal = false;
+    this.emitLobby();
+    return true;
+  }
+  /** host → owners: effects decided by the host (hits, shield, boosters) */
+  sendFx(list) {
+    const by = new Map();
+    for (const { to, ...fx } of list) (by.get(to) || by.set(to, []).get(to)).push(fx);
+    for (const [to, f] of by) {
+      const p = this.peers.get(to);
+      if (p?.open) send(p.rel, { t: "fx", f });
+    }
   }
   onJoins(joins) {
     for (const [gid, j] of Object.entries(joins)) {
@@ -248,8 +283,13 @@ export class P2PHost {
         return;
       }
       if (m.t === "in") this.on.input(gid, m.i);
-      else if (m.t === "ping") send(p.rel, { t: "pong", c: m.c });
-      else if (m.t === "leave") this.drop(gid);
+      else if (m.t === "st") this.on.state?.(gid, m.s, m.l);
+      else if (m.t === "gauge") this.on.gauge?.(gid, Math.min(2, +m.n || 1));
+      else if (m.t === "rev") this.on.relay?.(gid, m.e);
+      else if (m.t === "ping") {
+        send(p.rel, { t: "pong", c: m.c });
+        if (typeof m.r === "number" && Number.isFinite(m.r)) p.rtt = Math.round(m.r * 1000);
+      } else if (m.t === "leave") this.drop(gid);
     };
     p.rel.onmessage = p.fast.onmessage = onMsg;
     p.rel.onopen = () => {
@@ -332,7 +372,8 @@ export class P2PHost {
       if (this.sentFinal) return;
       this.sentFinal = true;
       for (const p of this.connected()) send(p.rel, msg);
-      this.destroyRoom(); // race over → room is gone
+      this.state = "results"; // the room stays open for "한 판 더"; it closes when the host leaves
+      this.emitLobby();
       return;
     }
     for (const p of this.connected()) if (p.fast.bufferedAmount < 65536) send(p.fast, msg);
@@ -356,6 +397,7 @@ export class P2PGuest {
     this.id = "g-" + makeId();
     this.base = null;
     this.inClock = 0;
+    this.stClock = 0;
     this.events = [];
     this.rttS = 0.1;
   }
@@ -401,7 +443,7 @@ export class P2PGuest {
             ch.onopen = () => {
               clearTimeout(timer);
               this.stopSig?.();
-              this.pinger = setInterval(() => send(this.rel, { t: "ping", c: performance.now() }), 1000);
+              this.pinger = setInterval(() => send(this.rel, { t: "ping", c: performance.now(), r: Math.round(this.rttS * 1000) / 1000 }), 1000);
               resolve();
             };
           ch.onclose = () => this.lost();
@@ -442,6 +484,8 @@ export class P2PGuest {
     } else if (m.t === "ev" && this.base) {
       this.events.push(...m.e);
       if (this.events.length > 160) this.events.splice(0, this.events.length - 160);
+    } else if (m.t === "fx") {
+      if (Array.isArray(m.f)) this.on.fx?.(m.f);
     } else if (m.t === "pong") {
       const r = (performance.now() - m.c) / 1000;
       this.rttS = this.rttS * 0.8 + r * 0.2;
@@ -463,6 +507,18 @@ export class P2PGuest {
       this.inClock = 0;
       send(this.fast || this.rel, { t: "in", i });
     }
+  }
+  /** owner mode: my kart's state (unreliable, ~30 Hz) */
+  sendState(st, dt) {
+    this.stClock += dt;
+    if (!st || this.stClock < 1 / STATE_HZ) return;
+    this.stClock = 0;
+    send(this.fast || this.rel, { t: "st", s: st, l: Math.round(Math.min(0.3, this.rttS / 2) * 1000) / 1000 });
+  }
+  /** owner mode: reliable extras — drift-gauge boosters and movement events to show to everyone */
+  sendOut(o) {
+    if (o.gauge) send(this.rel, { t: "gauge", n: o.gauge });
+    if (o.ev.length) send(this.rel, { t: "rev", e: o.ev });
   }
   close(notify = true) {
     this.closed = true;

@@ -1,15 +1,27 @@
-import { stageOrientation, localDelta } from "./view-config.mjs?v=0.10.0";
-import { KartAudio } from "./audio.mjs?v=0.10.0";
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.10.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp } from "./core.mjs?v=0.10.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.10.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.10.0";
-import { NetSync } from "./netsync.mjs?v=0.10.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.10.0";
+import { stageOrientation, localDelta } from "./view-config.mjs?v=0.12.0";
+import { KartAudio } from "./audio.mjs?v=0.12.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.12.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.12.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.12.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.12.0";
+import { NetSync } from "./netsync.mjs?v=0.12.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.12.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
-let selectedKart = "standard", draftKart = "standard";
+// small line icons for the race buttons (drawn with the button's text colour)
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  toLandscape: svg('<rect x="2.5" y="9" width="15" height="10" rx="2"/><path d="M15.5 3.5a5 5 0 0 1 5 5"/><path d="M20.5 5.5v3h-3"/>'),
+  toPortrait: svg('<rect x="4.5" y="5" width="10" height="16" rx="2"/><path d="M16 3.5a5 5 0 0 1 5 5"/><path d="M21 5.5v3h-3"/>'),
+  reset: svg('<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 3.5v5h5"/>'),
+  soundOn: svg('<path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18.3 6.3a8 8 0 0 1 0 11.4"/>'),
+  soundOff: svg('<path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="m16 9.5 5 5"/><path d="m21 9.5-5 5"/>'),
+  close: svg('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>'),
+};
+$("resetKart").innerHTML = ICON.reset;
+$("exit").innerHTML = ICON.close;
+let selectedKart = "crest", draftKart = "crest";
 let selected = "village",
   visual,
   local,
@@ -194,7 +206,7 @@ const readVolume = (k, fallback) => { const value=pref.get(k); return value===nu
 const audio = new KartAudio({enabled:pref.get('tk-audio-enabled')!=='0',music:readVolume('tk-music',.52),sfx:readVolume('tk-sfx',.8),onChange:updateAudioUI});
 function updateAudioUI(){
   const on=audio.enabled;
-  for(const id of ['sound','menuSound']){const b=$(id);b.textContent=id==='sound'?(on?'♪':'🔇'):(on?'소리 ON':'소리 OFF');b.setAttribute('aria-pressed',String(on));b.title=on?'전체 소리 끄기':'전체 소리 켜기';}
+  for(const id of ['sound','menuSound']){const b=$(id);if(id==='sound')b.innerHTML=on?ICON.soundOn:ICON.soundOff;else b.textContent=on?'소리 ON':'소리 OFF';b.setAttribute('aria-pressed',String(on));b.title=on?'전체 소리 끄기':'전체 소리 켜기';}
   $('audioState').textContent=!audio.Context?'이 브라우저는 오디오를 지원하지 않습니다.':!on?'음소거 중':audio.ready()?'사운드 활성화':'첫 터치로 소리 시작';
 }
 function toggleSound(){ audio.setEnabled(!audio.enabled);pref.set('tk-audio-enabled',audio.enabled?'1':'0');updateAudioUI(); }
@@ -219,14 +231,17 @@ function clearDrivingControls() {
   $('stick').dispatchEvent(new Event('tk-reset'));
   for (const button of document.querySelectorAll('#touch button')) button.classList.remove('active');
 }
+// PC (mouse + keyboard): the game uses the whole window; portrait/landscape switching is for phones and tablets
+const desktop = matchMedia("(hover: hover) and (pointer: fine)").matches && !matchMedia("(pointer: coarse)").matches;
+document.documentElement.classList.toggle("desktop", desktop);
 function applyOrientation() {
-  const next = stageOrientation(mode, screenMode);
+  const next = desktop ? "desktop" : stageOrientation(mode, screenMode);
   if (document.body.dataset.orientation !== next) clearDrivingControls();
   document.body.dataset.orientation = next;
-  $('orientation').textContent = screenMode === 'portrait' ? '주행: 세로 ↔' : '주행: 가로 ↕';
+  $('orientation').innerHTML = (screenMode === 'portrait' ? ICON.toLandscape : ICON.toPortrait) + `<span>주행 ${screenMode === 'portrait' ? '세로' : '가로'}</span>`;
   $('orientation').title = '메뉴는 항상 세로 · 레이스 화면 모드 선택';
   $('orientation').setAttribute('aria-pressed', String(screenMode === 'landscape'));
-  $('raceOrientation').textContent = screenMode === 'portrait' ? '↔' : '↕';
+  $('raceOrientation').innerHTML = screenMode === 'portrait' ? ICON.toLandscape : ICON.toPortrait;
   $('raceOrientation').title = screenMode === 'portrait' ? '가로 화면 전환' : '세로 화면 전환';
 }
 function toggleOrientation() { screenMode = screenMode === 'portrait' ? 'landscape' : 'portrait'; applyOrientation(); }
@@ -249,7 +264,7 @@ for(const k of KARTS){
   const text=document.createElement('span');text.innerHTML=`<b>${k.name}</b><small>${k.type}</small>`;b.append(canvas,text);b.onclick=()=>renderGarage(k.id);$('kartGrid').append(b);
 }
 function copyThumb(id,to){const from=kartCanvases.get(id);to.getContext('2d').drawImage(from,0,0,to.width,to.height);}
-function refreshSelected(){const k=getKart(selectedKart);$('selectedKartName').textContent=k.name+' · '+k.type;copyThumb(k.id,$('selectedKartThumb'));}
+function refreshSelected(){const k=getKart(selectedKart);$('selectedKartName').textContent=k.name;copyThumb(k.id,$('selectedKartThumb'));}
 function renderGarage(id){
   const k=getKart(id);draftKart=k.id;copyThumb(k.id,$('garagePreview'));
   $('garageType').textContent=k.type+' / STAT 30';$('garageName').textContent=k.name;$('garageDesc').textContent=k.desc;
@@ -307,6 +322,7 @@ for (const host of [$("maps"), $("mapGrid")])
     b.onclick = () => {
       menuMap(m.id);
       show("mapPicker", false);
+      if (mode === "lobby" && isHost()) p2p.setMap(m.id); // host changes the room's map
     };
     host.append(b);
   }
@@ -388,25 +404,45 @@ const shareLink = (code) => `${location.origin}${location.pathname}?room=${code}
 function lobby(s) {
   roomCode = s.code;
   $("roomDisplay").textContent = s.code;
-  $("lobbyInfo").textContent = `${MAPS.find((m) => m.id === s.map)?.name} · ${s.laps} LAP · ${s.players.length}/${s.count}명`;
-  $("players").replaceChildren();
-  for (let i = 0; i < s.count; i++) {
-    const p = s.players[i],
-      row = document.createElement("div");
-    row.className = "player";
+  const m = MAPS.find((x) => x.id === s.map);
+  $("lobbyInfo").textContent = `${m?.name || ""} · ${s.laps} LAP · ${s.players.length}/${s.count}명`;
+  if (s.map && s.map !== selected && visual) menuMap(s.map); // background follows the room's map
+  const rows = [];
+  for (const p of s.players) {
+    const row = document.createElement("div");
+    row.className = "player" + (p.id === myId ? " me" : "");
     const dot = document.createElement("i");
-    dot.style.background = p ? (p.online ? "#dbff50" : "#ffb02e") : "#6e8297";
+    dot.style.background = p.online ? "#dbff50" : "#ffb02e";
     const name = document.createElement("span");
-    name.textContent = p ? p.name + (p.id === myId ? " (나)" : "") + " · " + getKart(p.kart).name : "AI 자동 충원";
+    name.className = "pname";
+    name.innerHTML = `<b></b><small></small>`;
+    name.querySelector("b").textContent = p.name + (p.id === myId ? " (나)" : "");
+    name.querySelector("small").textContent = getKart(p.kart).name;
     const info = document.createElement("span");
-    info.textContent = p?.id === s.host ? "HOST" : p ? (p.online ? "READY" : "연결 중…") : "BOT";
+    info.className = "pinfo";
+    if (p.id === s.host) info.textContent = "HOST";
+    else if (!p.online) info.textContent = "연결 중…";
+    else if (typeof p.rtt === "number") {
+      info.textContent = `${p.rtt}ms`;
+      info.classList.add(p.rtt < 80 ? "good" : p.rtt < 160 ? "ok" : "bad");
+    } else info.textContent = "READY";
     row.append(dot, name, info);
-    $("players").append(row);
+    rows.push(row);
   }
+  const bots = s.count - s.players.length;
+  if (bots > 0) {
+    const row = document.createElement("div");
+    row.className = "player bots";
+    row.innerHTML = `<i></i><span class="pname"><b>AI ${bots}명</b><small>빈 자리를 채웁니다</small></span><span class="pinfo">BOT</span>`;
+    rows.push(row);
+  }
+  $("players").replaceChildren(...rows);
   const amHost = s.host === myId;
   $("startOnline").disabled = !amHost || s.running;
   $("startOnline").textContent = amHost ? "레이스 시작 ▶" : "방장이 시작할 때까지 대기";
-  $("copyCode").textContent = onlineMode === "p2p" ? "초대 링크 복사" : "방 코드 복사";
+  show("lobbyMap", amHost && onlineMode === "p2p");
+  show("shareCode", onlineMode === "p2p" && !!navigator.share);
+  $("copyCode").textContent = onlineMode === "p2p" ? "링크 복사" : "방 코드 복사";
 }
 function lobbyStatus(t) {
   $("lobbyStatus").textContent = t;
@@ -445,9 +481,14 @@ async function connect(kind) {
         on: {
           lobby: (players) => p2p === host && mode === "lobby" && lobby({ code: host.code, host: host.id, ...host.cfg, players, running: false }),
           input: (gid, i) => local && setInput(local, gid, i),
+          state: (gid, st, lag) => local && remoteState(local, gid, st, lag),
+          gauge: (gid, n) => {
+            for (let k = 0; k < n && local; k++) grantGauge(local, gid);
+          },
+          relay: (gid, list) => local && relayEvents(local, gid, list),
           left: (gid, name) => {
             const r = local?.racers.find((x) => x.id === gid);
-            if (r) r.ai = true;
+            if (r) Object.assign(r, { ai: true, remote: false, net: null, dr: null }); // AI takes over the kart
             if (mode === "race") toast(`${name} 연결 끊김 → AI가 대신 주행`, 1600);
             else lobbyStatus(`${name} 퇴장`);
           },
@@ -470,8 +511,9 @@ async function connect(kind) {
           lobby: (players, cfg, hostId) => {
             if (p2p !== guest) return;
             if (mode !== "lobby") {
-              local = game = null;
+              local = game = sync = null;
               view("lobby");
+              if (cfg?.map) menuMap(cfg.map);
             }
             lobby({ code, host: hostId, ...cfg, players, running: false });
             lobbyStatus("연결됨 · 방장이 시작하면 레이스가 시작됩니다.");
@@ -479,14 +521,22 @@ async function connect(kind) {
           start: (snap) => {
             if (p2p !== guest) return;
             begin(snap, guest.id, "p2p");
-            sync = new NetSync(snap, guest.id, { rtt: () => guest.rtt(), events: guest.events });
+            // my kart is simulated on this device (owner mode); the host follows it
+            sync = new NetSync(snap, guest.id, { rtt: () => guest.rtt(), events: guest.events, owner: true });
+          },
+          fx: (list) => {
+            if (p2p === guest) for (const f of list) sync?.applyFx(f);
           },
           snap: (snap) => {
             if (p2p === guest) sync?.push(snap);
           },
           bye: (msg) => {
             if (p2p !== guest) return;
-            if (mode === "results") p2p = null; // keep showing the results
+            if (mode === "results") {
+              p2p = null; // keep showing the results
+              $("resultNote").textContent = "방장이 방을 닫았습니다.";
+              show("resultNote", true);
+            }
             else backToMenu(msg);
           },
         },
@@ -558,7 +608,7 @@ $("join").onclick = () => connect("join");
 $("startOnline").onclick = async () => {
   if (isHost()) {
     const c = p2p.cfg;
-    local = createRace(c.map, p2p.humans(), c.count, c.laps, c.difficulty);
+    local = createRace(c.map, p2p.humans().map((h, i) => (i === 0 ? h : { ...h, remote: true })), c.count, c.laps, c.difficulty);
     const snap = snapshot(local);
     p2p.start(snap);
     begin(snap, p2p.id, "p2p", local);
@@ -570,6 +620,12 @@ $("startOnline").onclick = async () => {
     lobbyStatus(e.message);
   }
 };
+$("shareCode").onclick = async () => {
+  try {
+    await navigator.share({ title: "KartRider", text: `카트 한 판 하자! 방 번호 ${roomCode}`, url: shareLink(roomCode) });
+  } catch {}
+};
+$("lobbyMap").onclick = () => show("mapPicker", true);
 $("copyCode").onclick = async () => {
   const text = onlineMode === "p2p" ? shareLink(roomCode) : roomCode;
   try {
@@ -653,8 +709,19 @@ addEventListener("popstate", () => {
   armBack();
   goBack();
 });
-// the room is destroyed when a race ends → everyone returns to the menu
+// results: leave (host: closes the room) or play again
 $("retry").onclick = leave;
+$("rematch").onclick = () => {
+  if (isHost()) {
+    if (!p2p.rematch()) return leave();
+    local = game = sync = null;
+    view("lobby");
+    p2p.emitLobby();
+    lobbyStatus("같은 방에서 다음 판을 준비하세요. 친구들도 대기실로 돌아왔어요.");
+    return;
+  }
+  if (!p2p && !net) $("solo").onclick(); // solo: same settings, new race
+};
 
 // ------------------------------------------------------------------ HUD
 function time(t) {
@@ -789,9 +856,14 @@ function hud(s) {
 function events(s) {
   const r = s.racers.find((r) => r.id === myId);
   if (!r) return;
+  const fresh = [];
   for (const e of s.events || []) {
     if (e.id <= seq) continue;
     seq = e.id;
+    if (e.relay && e.player === myId) continue; // already played from my own device
+    fresh.push(e);
+  }
+  for (const e of [...fresh, ...(s.localEvents || [])]) {
     if (s.time - e.t > 1.2) continue; // no stale effects after a background/network catch-up
     if (e.type === "lightning") flash();
     if (e.player !== myId) {
@@ -886,6 +958,15 @@ function flash() {
 function results(s) {
   if (mode === "results") return;
   view("results");
+  // what happens next: host → "한 판 더" (same room), guest → waits, solo → race again
+  const host = isHost(),
+    guest = isGuest(),
+    solo = !p2p && !net;
+  show("rematch", host || solo);
+  $("rematch").textContent = host ? "한 판 더 ▶" : "다시 하기 ▶";
+  $("retry").textContent = host ? "방 닫고 메뉴로" : guest ? "나가기" : "메뉴로 돌아가기";
+  $("resultNote").textContent = host ? "같은 멤버로 바로 다음 판을 준비합니다. 대기실에서 맵을 바꿀 수 있어요." : guest ? "방장이 '한 판 더'를 누르면 자동으로 대기실로 이동합니다." : "";
+  show("resultNote", host || guest);
   if (s.winner === myId) sound("victory");
   const r = s.racers.find((r) => r.id === myId);
   $("resultTitle").textContent = s.winner === myId ? "VICTORY!" : r?.finish !== null ? `${r?.rank}위 FINISH` : "TIME OUT";
@@ -920,12 +1001,19 @@ function simulate(dt) {
       acc -= 1 / 60;
     }
     game = snapshot(local);
-    if (isHost()) p2p.tick(game, dt);
+    if (isHost()) {
+      if (local.fxOut?.length) p2p.sendFx(local.fxOut.splice(0));
+      p2p.tick(game, dt);
+    }
   } else if (isGuest()) {
     const cmd = input.use + input.use2 + input.reset;
     p2p.input({ ...input }, dt, cmd !== simulate.lastCmd);
     simulate.lastCmd = cmd;
-    if (sync) game = sync.frame(input, dt);
+    if (sync) {
+      game = sync.frame(input, dt);
+      p2p.sendState(sync.state(), dt);
+      p2p.sendOut(sync.takeOutbound());
+    }
   } else if (net) {
     if (sync) game = sync.frame(input, dt);
     sendClock += dt;
@@ -941,11 +1029,54 @@ function simulate(dt) {
     }
   }
 }
+// ---- frame-rate watch: automatic graphics adjustment + small ping/FPS chip (online)
+const perf = { fps: 60, t: 0, frames: 0, slow: 0, good: 0, chip: 0, hold: 0 };
+function watchPerformance(dt) {
+  perf.t += dt;
+  perf.frames++;
+  if (perf.t >= 1) {
+    perf.fps = perf.frames / perf.t;
+    perf.t = perf.frames = 0;
+    if (mode === "race" && !document.hidden && game && game.time > 2 && performance.now() > perf.hold) {
+      perf.slow = perf.fps < 42 ? perf.slow + 1 : 0;
+      perf.good = perf.fps > 57 ? perf.good + 1 : 0;
+      const levels = ["low", "medium", "high"],
+        q = $("quality").value;
+      if (perf.slow >= 3) {
+        perf.slow = 0;
+        perf.hold = performance.now() + 4000; // let the change settle before judging again
+        if (q !== "low") {
+          $("quality").value = levels[levels.indexOf(q) - 1];
+          visual.setQuality($("quality").value);
+          toast("화면이 끊겨 그래픽을 자동으로 낮췄어요", 1600);
+        } else if ((visual.renderScale ?? 1) > 0.6) {
+          visual.setRenderScale?.(visual.renderScale - 0.15);
+          toast("화면이 끊겨 해상도를 자동으로 낮췄어요", 1600);
+        }
+      } else if (perf.good >= 10 && (visual.renderScale ?? 1) < 1) {
+        perf.good = 0;
+        visual.setRenderScale?.(visual.renderScale + 0.15); // recovered → sharpen again (quality level stays the player's choice)
+      }
+    }
+  }
+  if ((perf.chip += dt) >= 0.5) {
+    perf.chip = 0;
+    const chip = $("netChip");
+    const online = mode === "race" && (isGuest() || isHost());
+    chip.classList.toggle("hidden", !online);
+    if (online) {
+      const ms = isGuest() ? Math.round(p2p.rtt() * 1000) : null;
+      chip.textContent = (ms === null ? "HOST" : `${ms}ms`) + ` · ${Math.round(perf.fps)}fps`;
+      chip.className = "net-chip " + (ms === null || ms < 80 ? "good" : ms < 160 ? "ok" : "bad");
+    }
+  }
+}
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = clamp((now - last) / 1000, 0, 0.1);
   last = now;
   if (!visual) return;
+  watchPerformance(dt);
   if (mode === "menu" || mode === "lobby") {
     if (preview) visual.render(snapshot(preview), "local", true);
     return;
@@ -988,7 +1119,7 @@ addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   installEvt = e;
   show("installBtn", true);
-  installTip("TURBO KART를 앱으로 설치하면 전체화면으로 바로 실행됩니다.", true);
+  installTip("KartRider를 앱으로 설치하면 전체화면으로 바로 실행됩니다.", true);
 });
 async function doInstall() {
   show("installTip", false);

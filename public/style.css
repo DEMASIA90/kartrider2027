@@ -1659,3 +1659,90 @@ body { --stage-turn:0; }
 body[data-orientation="portrait"] .menu-main {display:block;}
 body[data-orientation="portrait"] .menu-main > h1 {display:block;}
 body[data-orientation="portrait"] .menu-main > .eyebrow {display:block;}
+
+/* ================================================================ v0.11 */
+/* PC: the game fills the whole window (no portrait column). Phones keep portrait/landscape. */
+body[data-orientation="desktop"] { width:100vw; height:100vh; height:100dvh; }
+html.desktop #orientation, html.desktop #raceOrientation { display:none; }
+body[data-orientation="desktop"] .menu { flex-direction:row; justify-content:center; align-items:center; inset:72px 24px 24px; }
+body[data-orientation="desktop"] .menu-maps { display:none; }
+body[data-orientation="desktop"] .menu-main {
+  width:min(900px,100%); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  column-gap:24px; align-items:start; padding:26px 28px;
+}
+body[data-orientation="desktop"] .menu-main > .eyebrow,
+body[data-orientation="desktop"] .menu-main > h1,
+body[data-orientation="desktop"] .menu-main > p { grid-column:1 / -1; }
+body[data-orientation="desktop"] .menu-main > h1 { font-size:64px; margin:2px 0 6px; }
+body[data-orientation="desktop"] .menu-main > h1 br { display:none; }
+body[data-orientation="desktop"] .menu-main > p { margin:0 0 14px; }
+body[data-orientation="desktop"] .mm-fields { grid-column:1; }
+body[data-orientation="desktop"] .mm-actions { grid-column:2; }
+body[data-orientation="desktop"] #brand { top:18px; left:28px; right:28px; }
+body[data-orientation="desktop"] #brand .logo { font-size:34px; }
+body[data-orientation="desktop"] .panel { width:min(520px, calc(100% - 40px)); }
+body[data-orientation="desktop"] #kartGrid { grid-template-columns:repeat(5,minmax(0,1fr)); }
+body[data-orientation="desktop"] #mapGrid { grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); }
+
+/* lobby */
+.lobby-share { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.lobby-share button { height:42px; margin:0; padding:0 12px; border-radius:8px; font-size:13px; }
+.lobby-share button.hidden + #copyCode, .lobby-share:has(#shareCode.hidden) { grid-template-columns:1fr; }
+.lobby-map { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid #ffffff22; border-radius:8px; background:#0a1626b8; }
+.lobby-map > span { flex:1; min-width:0; display:flex; flex-direction:column; }
+.lobby-map small { font:700 10px "Barlow Condensed", Arial; letter-spacing:1.5px; color:var(--lime); }
+.lobby-map b { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lobby-map button { flex:none; width:auto; height:34px; margin:0; padding:0 12px; border-radius:7px; font-size:12px; justify-content:center; }
+#lobby #lobbyInfo { margin:0; }
+#players { display:flex; flex-direction:column; border:1px solid #ffffff1a; border-radius:8px; overflow:hidden; }
+#players .player { display:flex; align-items:center; gap:10px; min-height:44px; padding:6px 12px; margin:0; border-bottom:1px solid #ffffff12; }
+#players .player:last-child { border-bottom:0; }
+#players .player.me { background:#dfff5512; }
+#players .player > i { width:10px; height:10px; border-radius:50%; flex:none; }
+#players .pname { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.25; }
+#players .pname b { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#players .pname small { font-size:11px; color:#a9bdd0; }
+#players .pinfo { flex:none; font:800 12px "Barlow Condensed", Arial; letter-spacing:.5px; color:#c6d5e3; font-variant-numeric:tabular-nums; }
+#players .pinfo.good { color:#7dff9a; } #players .pinfo.ok { color:#ffd35a; } #players .pinfo.bad { color:#ff7a6b; }
+#players .player.bots { opacity:.7; }
+#players .player.bots > i { background:#6e8297; }
+#lobby .primary, #lobby .secondary, #results .primary, #results .secondary { height:44px; margin:0; border-radius:8px; }
+#lobby, #results { display:flex; flex-direction:column; gap:10px; }
+#lobby.hidden, #results.hidden { display:none; }
+#lobby > *, #results > * { margin:0; }
+#resultNote { margin:0; }
+
+/* ping / fps chip under the minimap (online only) */
+.mini { display:flex; flex-direction:column; align-items:stretch; gap:3px; }
+.net-chip { align-self:flex-end; font:800 11px "Barlow Condensed", Arial; letter-spacing:.5px; padding:2px 7px; border-radius:6px; background:#0c1b2cc0; color:#c6d5e3; font-variant-numeric:tabular-nums; }
+.net-chip.good { color:#7dff9a; } .net-chip.ok { color:#ffd35a; } .net-chip.bad { color:#ff7a6b; }
+.net-chip.hidden { display:none; }
+/* lists scroll inside the panel; titles and buttons always stay visible */
+#lobby > *, #results > * { flex-shrink:0; }
+#lobby #players, #results #resultList { flex:0 1 auto; min-height:96px; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
+#lobby, #results { overflow:hidden; }
+#results .result-row { min-height:34px; }
+body[data-orientation="desktop"] #results .result-row, body[data-orientation="landscape"] #results .result-row { min-height:30px; }
+body[data-orientation="landscape"] #lobby .hint:last-child, body[data-orientation="desktop"] #lobby .hint:last-child { font-size:11px; }
+#lobby { overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
+#lobby #players { overflow:visible; }
+@media (max-height:680px) {
+  #lobby h2, #results h2 { font-size:30px; }
+  #lobby .room-display { font-size:30px; letter-spacing:5px; }
+  #lobby > .eyebrow, #results > .eyebrow { font-size:10px; }
+  #lobby .hint:last-child { display:none; }
+  #lobby, #results { gap:8px; padding:14px 16px; }
+}
+
+/* ================================================================ v0.12 */
+/* KartRider logo with a KR badge */
+.logo-badge { flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:9px; background:#101723; border:2px solid var(--lime); color:#fff; font:italic 900 17px/1 "Barlow Condensed", Arial; letter-spacing:-.5px; box-shadow:0 3px 0 #19263b; }
+#brand .logo { letter-spacing:-1px; }
+body[data-orientation="desktop"] .logo-badge { width:40px; height:40px; font-size:20px; }
+/* icon buttons (race HUD + menu orientation) */
+.right-tools button { display:grid; place-items:center; padding:0; color:#eef4fa; }
+.right-tools button svg { width:20px; height:20px; display:block; }
+body[data-orientation="portrait"] .right-tools button svg { width:17px; height:17px; }
+#sound[aria-pressed="false"] { color:#ff9c8f; opacity:1; }
+.orientation-btn { display:inline-flex; align-items:center; gap:6px; }
+.orientation-btn svg { width:18px; height:18px; flex:none; color:var(--lime); }

@@ -1,4 +1,4 @@
-import { KARTS, getKart, kartPhysics } from "./karts.mjs?v=0.10.0";
+import { KARTS, getKart, kartPhysics } from "./karts.mjs?v=0.12.0";
 // TURBO KART — shared race rules (no Three.js / DOM). Runs in browser (solo) and on the server (online).
 // v0.2: 2x wider tracks, elevation, dash panels, jump ramps (+ gaps), KartRider-style item mode, start/instant boost.
 
@@ -345,6 +345,7 @@ export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], co
       id: h?.id || `bot${i}`,
       name: h?.name || BOT_NAMES[i] || `BOT ${i + 1}`,
       ai: !h,
+      remote: !!h?.remote, // online guest: this kart is driven on its owner's device (owner-authoritative)
       color: model.color,
       x: p.x,
       z: p.z,
@@ -451,6 +452,16 @@ function emit(g, type, r, extra = {}) {
 }
 
 const alive = (r) => r.finish === null && r.fall <= 0;
+/** is kart r within rad of (x,z)? Remote karts can move several units between network packets,
+ *  so for them the whole path since the last step is checked (no tunnelling through bananas / boxes). */
+function near(r, x, z, rad) {
+  if (!r.remote || r.px === undefined) return Math.hypot(r.x - x, r.z - z) < rad;
+  const dx = r.x - r.px,
+    dz = r.z - r.pz,
+    L = dx * dx + dz * dz,
+    t = L > 0 ? clamp(((x - r.px) * dx + (z - r.pz) * dz) / L, 0, 1) : 0;
+  return Math.hypot(r.px + dx * t - x, r.pz + dz * t - z) < rad;
+}
 
 function hit(g, r, type, src) {
   if (!alive(r) || r.inv > 0) return false;
@@ -458,8 +469,15 @@ function hit(g, r, type, src) {
     r.shield = 0;
     r.inv = 0.5;
     emit(g, "block", r, { x: r.x, y: r.y, z: r.z, by: src?.id });
+    sendFx(g, r, { k: "block" }, ["shield", "inv"]);
     return false;
   }
+  hitEffect(r, type);
+  emit(g, "hit", r, { kind: type, x: r.x, y: r.y, z: r.z, by: src?.id });
+  sendFx(g, r, { k: "hit", type }, ["inv", "boost", "magnet", "stun", "spin", "trap", "shrink", "ink"]);
+  return true;
+}
+function hitEffect(r, type) {
   const recovery = kartPhysics(r.kart).recovery;
   r.inv = 0.9;
   r.boost = 0;
@@ -484,8 +502,188 @@ function hit(g, r, type, src) {
   } else if (type === "ink") {
     r.ink = 3.6 / recovery;
   }
-  emit(g, "hit", r, { kind: type, x: r.x, y: r.y, z: r.z, by: src?.id });
-  return true;
+}
+
+// ------------------------------------------------------------------ owner-authoritative karts (online)
+// A guest's kart is simulated on the guest's own device. The host:
+//   · receives its state ~30×/s and follows it smoothly (dead reckoning between packets),
+//   · keeps the world: item boxes, inventory, hazards, AI, laps, finish and ranking,
+//   · sends effects (hits, shield blocks, item self-effects) to the owner, who applies them.
+export const STATE_NUM = ["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed", "boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "charge", "instant", "fall", "inv"];
+const KINEMATIC = new Set(["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed"]);
+const r3 = (v) => Math.round(v * 1000) / 1000;
+/** compact state of an owned kart (sent by its owner) */
+export function stateOf(r) {
+  return [...STATE_NUM.map((k) => r3(r[k] || 0)), (r.air ? 1 : 0) | (r.drift ? 2 : 0) | (r.wrong ? 4 : 0), r.boostKind || "", r.magnetTarget || ""];
+}
+/** host: a state packet arrived for a remote kart. lag = estimated one-way delay in seconds */
+export function remoteState(g, id, a, lag = 0.05) {
+  const r = g.racers.find((x) => x.id === id && x.remote);
+  if (!r || !Array.isArray(a) || a.length < STATE_NUM.length + 3) return;
+  const st = {};
+  for (let i = 0; i < STATE_NUM.length; i++) {
+    const v = a[i];
+    if (typeof v !== "number" || !Number.isFinite(v)) return;
+    st[STATE_NUM[i]] = v;
+  }
+  const f = a[STATE_NUM.length];
+  st.air = !!(f & 1);
+  st.drift = !!(f & 2);
+  st.wrong = !!(f & 4);
+  st.boostKind = String(a[STATE_NUM.length + 1] || "").slice(0, 10);
+  st.magnetTarget = a[STATE_NUM.length + 2] ? String(a[STATE_NUM.length + 2]).slice(0, 40) : null;
+  r.net = { st, lag: clamp(+lag || 0, 0, 0.3), fresh: true };
+}
+/** owner: apply an effect the host decided (no event here — the host's event arrives for sounds/toasts) */
+export function applyFx(g, r, fx) {
+  if (!fx || !r) return;
+  if (fx.k === "hit") hitEffect(r, fx.type);
+  else if (fx.k === "block") {
+    r.shield = 0;
+    r.inv = 0.5;
+  } else if (fx.k === "boost") {
+    r.boost = Math.max(r.boost, +fx.v || 0);
+    if (fx.kind === "start" || fx.kind === "item" || !r.boostKind || r.boostKind === "instant") r.boostKind = fx.kind || "item";
+  } else if (fx.k === "shield") r.shield = +fx.v || 0;
+  else if (fx.k === "magnet") {
+    r.magnet = +fx.v || 0;
+    r.magnetTarget = fx.target || null;
+  }
+}
+function sendFx(g, r, fx, keys) {
+  if (!r.remote) return;
+  (g.fxOut ||= []).push({ to: r.id, ...fx });
+  // ignore the owner's (older) values for these fields until the effect has reached the owner
+  const active = g.time < (r.holdUntil || 0);
+  r.holdKeys = new Set([...(active ? r.holdKeys : []), ...keys]);
+  r.holdUntil = g.time + 0.3 + 2 * (r.net?.lag ?? 0.08);
+}
+/** host: the owner's drift gauge filled → a booster item (inventory lives on the host) */
+export function grantGauge(g, id) {
+  const r = g.racers.find((x) => x.id === id && x.remote);
+  if (!r || r.finish !== null || r.items.length >= 2) return;
+  r.items.push("boost");
+  emit(g, "pickup", r, { item: "boost", gauge: true });
+}
+/** host: movement events that happened on the owner's device (jump, pad, wall…) → everyone else */
+const RELAY = new Set(["jump", "land", "pad", "wall", "instant", "respawn", "reset", "fall", "escape", "bump"]);
+export function relayEvents(g, id, list) {
+  const r = g.racers.find((x) => x.id === id && x.remote);
+  if (!r || !Array.isArray(list)) return;
+  for (const e of list.slice(0, 12)) {
+    if (!e || !RELAY.has(e.type)) continue;
+    const extra = {};
+    for (const k of ["x", "y", "z", "power", "speed"]) if (typeof e[k] === "number" && Number.isFinite(e[k])) extra[k] = e[k];
+    emit(g, e.type, r, { ...extra, relay: 1 });
+  }
+}
+function remoteStep(g, r, dt) {
+  const T = g.track;
+  r.px = r.x;
+  r.pz = r.z;
+  for (const k of ["boost", "shield", "stun", "spin", "shrink", "ink", "magnet", "inv", "instant", "trap"]) r[k] = Math.max(0, r[k] - dt);
+  if (r.boost === 0) r.boostKind = "";
+  // item commands (inventory is the host's)
+  const i = r.input;
+  for (const k of ["use", "use2", "swap"])
+    if (i[k] !== r.last[k]) {
+      r.last[k] = i[k];
+      if (k === "swap") {
+        if (r.items.length === 2) {
+          r.items.reverse();
+          emit(g, "swap", r);
+        }
+      } else if (!useItem(g, r, k === "use" ? 0 : 1)) emit(g, "noitem", r, { slot: k === "use" ? 0 : 1 });
+    }
+  r.last.reset = i.reset;
+  // follow the owner's state
+  const n = r.net;
+  if (n?.fresh) {
+    n.fresh = false;
+    const hold = g.time < (r.holdUntil || 0) ? r.holdKeys : null;
+    const st = n.st;
+    for (const k of STATE_NUM) if (!KINEMATIC.has(k) && !hold?.has(k)) r[k] = st[k];
+    for (const k of ["drift", "wrong", "boostKind", "magnetTarget"]) if (!hold?.has(k)) r[k] = st[k];
+    // dead-reckoning model: the owner's kart, advanced to "now"
+    const d = { x: st.x, z: st.z, y: st.y, vy: st.vy, yaw: st.yaw, heading: st.heading, progress: st.progress, speed: st.speed, air: st.air };
+    advance(T, d, n.lag, st.trap > 0 || st.fall > 0);
+    const far = Math.hypot(d.x - r.x, d.z - r.z) > 8 || Math.abs(d.y - r.y) > 6;
+    r.dr = d;
+    if (far || !r.netStarted) {
+      const teleport = !r.netStarted || Math.hypot(d.x - r.x, d.z - r.z) > 25; // respawn / reset: not a path
+      r.netStarted = true;
+      Object.assign(r, { x: d.x, z: d.z, y: d.y, vy: d.vy, yaw: d.yaw, heading: d.heading, progress: d.progress, speed: d.speed, air: d.air });
+      if (teleport) {
+        r.px = r.x;
+        r.pz = r.z;
+      }
+    }
+  }
+  const d = r.dr;
+  if (d) {
+    advance(T, d, dt, r.trap > 0 || r.fall > 0);
+    const k = Math.min(1, dt * 14);
+    r.x += (d.x - r.x) * k;
+    r.z += (d.z - r.z) * k;
+    r.y += (d.y - r.y) * k;
+    r.yaw += angleDiff(d.yaw, r.yaw) * k;
+    r.heading += angleDiff(d.heading, r.heading) * k;
+    r.progress += (d.progress - r.progress) * k;
+    r.speed = d.speed;
+    r.vy = d.vy;
+    r.air = d.air;
+  }
+  r.s = project(T, r.x, r.z).s;
+  if (r.fall > 0) return;
+  lapAndBoxes(g, r);
+}
+/** move a kart model forward in time (straight line + gravity) */
+function advance(T, d, dt, frozen) {
+  if (dt <= 0) return;
+  if (!frozen) {
+    d.x += Math.sin(d.heading) * d.speed * dt;
+    d.z += Math.cos(d.heading) * d.speed * dt;
+    d.progress += d.speed * dt;
+  }
+  if (d.air) {
+    d.vy -= G * dt;
+    d.y += d.vy * dt;
+    const gr = ground(T, project(T, d.x, d.z).s);
+    if (!gr.gap && d.y <= gr.y) {
+      d.y = gr.y;
+      d.vy = 0;
+      d.air = false;
+    }
+  }
+}
+/** laps, item boxes and finish line — shared by local and remote karts */
+function lapAndBoxes(g, r) {
+  const T = g.track;
+  const lap = clamp(Math.floor(Math.max(0, r.progress) / T.length) + 1, 1, g.laps);
+  if (lap > r.lap) {
+    r.lap = lap;
+    emit(g, "lap", r, { lap, final: lap === g.laps });
+  }
+  for (const b of g.boxes)
+    if (b.cd === 0 && Math.abs(r.y - b.y) < 3.5 && near(r, b.x, b.z, 2.4)) {
+      b.cd = 3;
+      if (r.items.length >= 2) {
+        emit(g, "boxbreak", r, { box: b.id, x: b.x, y: b.y, z: b.z });
+        continue;
+      }
+      const it = rollItem(g, r);
+      r.items.push(it);
+      emit(g, "pickup", r, { item: it, box: b.id, x: b.x, y: b.y, z: b.z });
+    }
+  if (r.progress >= T.length * g.laps) {
+    r.finish = g.time;
+    r.boost = 0;
+    emit(g, "finish", r);
+    if (!g.winner) {
+      g.winner = r.id;
+      g.finishDeadline = g.time + 25;
+    }
+  }
 }
 
 function ahead(g, r, range = 1e9) {
@@ -507,7 +705,11 @@ function useItem(g, r, slot = 0) {
   if (it === "boost") {
     r.boost = Math.max(r.boost, 2.6);
     r.boostKind = "item";
-  } else if (it === "shield") r.shield = 6.5;
+    sendFx(g, r, { k: "boost", v: 2.6, kind: "item" }, ["boost", "boostKind"]);
+  } else if (it === "shield") {
+    r.shield = 6.5;
+    sendFx(g, r, { k: "shield", v: 6.5 }, ["shield"]);
+  }
   else if (it === "banana" || it === "cloud") {
     const p = back(it === "cloud" ? 5 : 3.2),
       gy = ground(g.track, project(g.track, p.x, p.z).s).y;
@@ -539,9 +741,11 @@ function useItem(g, r, slot = 0) {
     if (t) {
       r.magnet = 2.8;
       r.magnetTarget = t.id;
+      sendFx(g, r, { k: "magnet", v: 2.8, target: t.id }, ["magnet", "magnetTarget"]);
     } else {
       r.boost = Math.max(r.boost, 1.2);
       r.boostKind = "item";
+      sendFx(g, r, { k: "boost", v: 1.2, kind: "item" }, ["boost", "boostKind"]);
     }
   } else if (it === "lightning") {
     for (const o of ahead(g, r)) hit(g, o, "shrink", r);
@@ -655,6 +859,7 @@ export function step(g, dt) {
         r.boost = 1.6;
         r.boostKind = "start";
         emit(g, "startboost", r);
+        sendFx(g, r, { k: "boost", v: 1.6, kind: "start" }, ["boost", "boostKind"]);
       }
       r.startDone = true;
     }
@@ -662,10 +867,15 @@ export function step(g, dt) {
   for (const b of g.boxes) b.cd = Math.max(0, b.cd - dt);
   const lead = Math.max(...g.racers.map((r) => (r.finish === null ? r.progress : -1e9)));
   for (const r of g.racers) {
+    if (r.ghost) continue; // another player's kart shown on an owner's device: moved by the network, not here
     if (r.finish !== null) {
       r.speed = Math.max(0, r.speed - dt * 14);
       r.x += Math.sin(r.heading) * r.speed * dt;
       r.z += Math.cos(r.heading) * r.speed * dt;
+      continue;
+    }
+    if (r.remote) {
+      remoteStep(g, r, dt);
       continue;
     }
     for (const k of ["boost", "shield", "stun", "spin", "shrink", "ink", "magnet", "inv", "padCd", "wallCd", "instant", "ibWindow"])
@@ -813,11 +1023,6 @@ export function step(g, dt) {
     const delta = wrap(p.s - r.s + T.length / 2, T.length) - T.length / 2;
     if (Math.abs(delta) < Math.max(10, Math.abs(r.speed) * dt * 4)) r.progress += delta;
     r.s = p.s;
-    const lap = clamp(Math.floor(Math.max(0, r.progress) / T.length) + 1, 1, g.laps);
-    if (lap > r.lap) {
-      r.lap = lap;
-      emit(g, "lap", r, { lap, final: lap === g.laps });
-    }
     // wrong way
     const tangent = Math.atan2(p.tx, p.tz);
     r.wrongT = Math.abs(angleDiff(r.heading, tangent)) > 1.95 && r.speed > 2 ? r.wrongT + dt : Math.max(0, r.wrongT - dt * 2);
@@ -872,28 +1077,8 @@ export function step(g, dt) {
             emit(g, "pad", r, { x: r.x, y: r.y, z: r.z });
           }
         }
-    // ---- item boxes ----
-    for (const b of g.boxes)
-      if (b.cd === 0 && Math.abs(r.y - b.y) < 3.5 && Math.hypot(b.x - r.x, b.z - r.z) < 2.4) {
-        b.cd = 3;
-        if (r.items.length >= 2) {
-          emit(g, "boxbreak", r, { box: b.id, x: b.x, y: b.y, z: b.z });
-          continue;
-        }
-        const it = rollItem(g, r);
-        r.items.push(it);
-        emit(g, "pickup", r, { item: it, box: b.id, x: b.x, y: b.y, z: b.z });
-      }
-    // ---- finish ----
-    if (r.progress >= T.length * g.laps) {
-      r.finish = g.time;
-      r.boost = 0;
-      emit(g, "finish", r);
-      if (!g.winner) {
-        g.winner = r.id;
-        g.finishDeadline = g.time + 25;
-      }
-    }
+    // ---- laps, item boxes, finish ----
+    lapAndBoxes(g, r);
   }
   // ---- kart-to-kart bumping ----
   for (let a = 0; a < g.racers.length; a++)
@@ -904,9 +1089,13 @@ export function step(g, dt) {
       const dx = r.x - o.x,
         dz = r.z - o.z,
         d = Math.hypot(dx, dz);
-      if (d > 0 && d < 1.9) {
+      const fixedR = r.remote || r.ghost,
+        fixedO = o.remote || o.ghost;
+      if (d > 0 && d < 1.9 && !(fixedR && fixedO)) {
         const mr = kartPhysics(r.kart).mass, mo = kartPhysics(o.kart).mass;
-        const push = 1.9 - d, pr = push * mo / (mr + mo), po = push * mr / (mr + mo);
+        const push = 1.9 - d,
+          pr = fixedR ? 0 : fixedO ? push : (push * mo) / (mr + mo),
+          po = fixedO ? 0 : fixedR ? push : (push * mr) / (mr + mo);
         r.x += (dx / d) * pr;
         r.z += (dz / d) * pr;
         o.x -= (dx / d) * po;
@@ -916,9 +1105,11 @@ export function step(g, dt) {
           const fast = r.speed > o.speed ? r : o,
             slow = fast === r ? o : r;
           const mf = kartPhysics(fast.kart).mass, ms = kartPhysics(slow.kart).mass;
-          fast.speed *= 1 - 0.06 * ms / (mf + ms);
-          slow.speed = Math.min(slow.speed + rel * 0.5 * mf / (mf + ms), fast.speed);
-          if (fast.wallCd === 0) {
+          const fixedFast = fast.remote || fast.ghost,
+            fixedSlow = slow.remote || slow.ghost;
+          if (!fixedFast) fast.speed *= 1 - 0.06 * ms / (mf + ms);
+          if (!fixedSlow) slow.speed = Math.min(slow.speed + rel * 0.5 * mf / (mf + ms), fast.speed);
+          if (!fixedFast && fast.wallCd === 0) {
             fast.wallCd = 0.3;
             emit(g, "bump", fast, { x: (r.x + o.x) / 2, y: (r.y + o.y) / 2 + 0.5, z: (r.z + o.z) / 2 });
           }
@@ -930,13 +1121,13 @@ export function step(g, dt) {
     h.ttl -= dt;
     h.age += dt;
     if (h.type === "banana" && h.age > 0.35) {
-      const r = g.racers.find((r) => alive(r) && !r.air && (r.id !== h.owner || h.age > 1.2) && Math.abs(r.y - h.y) < 2 && Math.hypot(r.x - h.x, r.z - h.z) < 1.9);
+      const r = g.racers.find((r) => alive(r) && !r.air && (r.id !== h.owner || h.age > 1.2) && Math.abs(r.y - h.y) < 2 && near(r, h.x, h.z, 1.9));
       if (r) {
         hit(g, r, "spin", { id: h.owner });
         h.ttl = 0;
       }
     } else if (h.type === "cloud" && h.age > 0.4) {
-      const r = g.racers.find((r) => alive(r) && r.id !== h.owner && Math.hypot(r.x - h.x, r.z - h.z) < 5.5);
+      const r = g.racers.find((r) => alive(r) && r.id !== h.owner && near(r, h.x, h.z, 5.5));
       if (r) {
         hit(g, r, "ink", { id: h.owner });
         emit(g, "cloudhit", r, { x: h.x, y: h.y, z: h.z });
@@ -977,7 +1168,7 @@ export function step(g, dt) {
         h.x = p.x;
         h.z = p.z;
         h.y += (ground(g.track, h.s).y + 1 - h.y) * Math.min(1, dt * 5);
-        const r = g.racers.find((r) => r.id !== h.owner && alive(r) && Math.hypot(r.x - h.x, r.z - h.z) < 2.4);
+        const r = g.racers.find((r) => r.id !== h.owner && alive(r) && near(r, h.x, h.z, 2.4));
         if (r) {
           hit(g, r, h.type === "missile" ? "launch" : "trap", { id: h.owner });
           emit(g, h.type === "missile" ? "boom" : "burst", null, { x: r.x, y: r.y, z: r.z, small: true });
@@ -1024,7 +1215,7 @@ export function snapshot(g) {
     hazards: g.hazards,
     events: g.events,
     racers: g.racers.map(
-      ({ input, last, aiClock, holdT, skill, lane, laneTarget, laneClock, wallCd, gasPrev, steerPrev, startDone, startPending, pendingIB, fallFeature, wrongT, onRamp, ...r }) => r,
+      ({ input, last, aiClock, holdT, skill, lane, laneTarget, laneClock, wallCd, gasPrev, steerPrev, startDone, startPending, pendingIB, fallFeature, wrongT, onRamp, net, dr, netStarted, holdUntil, holdKeys, px, pz, ...r }) => r,
     ),
   };
 }

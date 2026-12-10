@@ -1,6 +1,6 @@
 {
-  "name": "TURBO KART",
-  "short_name": "TURBO KART",
+  "name": "KartRider",
+  "short_name": "KartRider",
   "description": "8인 아케이드 카트 레이싱 · 아이템전",
   "lang": "ko",
   "start_url": "./",

@@ -1,8 +1,12 @@
 // Smooth online play for guests (non-host players).
 //  · other karts / hazards: snapshot interpolation (rendered ~100 ms in the past → no stutter, even with packet loss)
-//  · my own kart: client-side prediction (runs the same physics locally with my inputs → instant response),
-//    then gently corrected toward the host's authoritative state (snaps only on big differences, e.g. respawn).
-import { makeTrack, step, angleDiff } from "./core.mjs?v=0.10.0";
+//  · my own kart, P2P (owner mode): simulated only here. The host follows my reported state and sends me the effects
+//    it decides (hits, shield, item boosts). No correction → no pulling back.
+//  · my own kart, LAN server mode: client-side prediction gently corrected toward the server's state.
+import { makeTrack, step, angleDiff, stateOf, applyFx } from "./core.mjs?v=0.12.0";
+
+const RELAY = new Set(["jump", "land", "pad", "wall", "instant", "respawn", "reset", "fall", "escape", "bump"]);
+const GHOST_KEYS = ["id", "kart", "x", "z", "y", "heading", "yaw", "speed", "progress", "finish", "fall", "air", "s"];
 
 const DELAY = 0.1; // seconds of interpolation buffer
 const TIMERS = ["boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "inv"];
@@ -20,6 +24,11 @@ export class NetSync {
     this.now = opts.now || (() => performance.now());
     this.rtt = opts.rtt || (() => 0.1);
     this.eventsRef = opts.events || null;
+    this.owner = !!opts.owner;
+    this.pendingFx = [];
+    this.relayOut = [];
+    this.gaugeOut = 0;
+    this.ghosts = new Map();
     this.track = makeTrack(first.map);
     this.buf = [];
     this.offs = [];
@@ -52,8 +61,92 @@ export class NetSync {
     }
     return buf.at(-1);
   }
+  /** owner mode: compact state of my kart to send to the host (null when the host drives it) */
+  state() {
+    return this.owner && this.pred ? stateOf(this.pred) : null;
+  }
+  /** owner mode: an effect decided by the host (hit, shield block, booster…) */
+  applyFx(fx) {
+    if (this.pred) applyFx(this.mini, this.pred, fx);
+    else this.pendingFx.push(fx);
+  }
+  /** owner mode: things to tell the host — movement events to relay and drift-gauge boosters earned */
+  takeOutbound() {
+    const out = { ev: this.relayOut, gauge: this.gaugeOut };
+    this.relayOut = [];
+    this.gaugeOut = 0;
+    return out;
+  }
+  ownerFrame(input, dt) {
+    const L = this.latest;
+    const base = this.interpolated();
+    const out = { ...base, events: this.eventsRef || L.events || [], localEvents: [], phase: L.phase, winner: L.winner, finishDeadline: L.finishDeadline };
+    const H = L.racers.find((r) => r.id === this.myId);
+    if (!H) return out;
+    const active = L.phase === "racing" && L.time > 0 && H.finish === null && !H.ai;
+    if (!active) {
+      this.pred = null;
+      out.racers = base.racers.map((r) => (r.id === this.myId ? H : r));
+      return out;
+    }
+    if (!this.pred) {
+      const p = JSON.parse(JSON.stringify(H));
+      Object.assign(p, { driftTime: 0, ibWindow: 0, padCd: 0, wallCd: 0, gasPrev: +input.gas || 0, steerPrev: 0, startDone: true, onRamp: false, wrongT: 0, ghost: false, remote: false });
+      p.last = { use: 0, use2: 0, swap: 0, reset: +input.reset || 0 };
+      this.pred = p;
+      this.mini = { track: this.track, racers: [p], boxes: [], hazards: [], events: [], time: L.time, laps: 99, phase: "racing", winner: null, finishDeadline: null, random: () => 0.5, seq: 0 };
+      for (const fx of this.pendingFx.splice(0)) applyFx(this.mini, p, fx);
+    }
+    const p = this.pred,
+      mini = this.mini;
+    // other karts (as I see them) — for bumping and the magnet
+    const ghosts = [];
+    for (const r of base.racers) {
+      if (r.id === this.myId) continue;
+      let gk = this.ghosts.get(r.id);
+      if (!gk) this.ghosts.set(r.id, (gk = { ghost: true, items: [], rank: 0 }));
+      for (const k of GHOST_KEYS) gk[k] = r[k];
+      ghosts.push(gk);
+    }
+    mini.racers = [p, ...ghosts];
+    p.items = H.items.slice();
+    p.input = { gas: +input.gas || 0, brake: +input.brake || 0, steer: +input.steer || 0, drift: !!input.drift, use: 0, use2: 0, swap: 0, reset: +input.reset || 0 };
+    mini.time = L.time + (this.now() - this.latestAt) / 1000;
+    mini.phase = "racing";
+    this.acc += dt;
+    while (this.acc >= 1 / 60) {
+      step(mini, 1 / 60);
+      mini.phase = "racing";
+      p.finish = null; // the host decides the finish
+      this.acc -= 1 / 60;
+    }
+    if (!Number.isFinite(p.x + p.z + p.y + p.speed + p.progress)) {
+      this.pred = null;
+      return this.ownerFrame(input, 0);
+    }
+    for (const e of mini.events) {
+      if (e.player !== this.myId) continue;
+      if (e.type === "pickup" && e.gauge) this.gaugeOut++;
+      else if (RELAY.has(e.type)) {
+        out.localEvents.push(e);
+        const c = { type: e.type };
+        for (const k of ["x", "y", "z", "power", "speed"]) if (typeof e[k] === "number") c[k] = Math.round(e[k] * 100) / 100;
+        this.relayOut.push(c);
+      }
+    }
+    mini.events.length = 0;
+    if (this.relayOut.length > 24) this.relayOut.splice(0, this.relayOut.length - 24);
+    const me = { ...H, ...p, id: H.id, name: H.name, color: H.color, kart: H.kart, items: H.items, rank: H.rank, finish: H.finish, ai: false };
+    delete me.input;
+    delete me.last;
+    delete me.ghost;
+    me.lap = Math.max(1, Math.min(L.laps, Math.floor(Math.max(0, p.progress) / this.track.length) + 1));
+    out.racers = base.racers.map((r) => (r.id === this.myId ? me : r));
+    return out;
+  }
   /** call every frame; returns the snapshot to render */
   frame(input, dt) {
+    if (this.owner) return this.ownerFrame(input, dt);
     const L = this.latest;
     const base = this.interpolated();
     const out = { ...base, events: this.eventsRef || L.events || [], phase: L.phase, winner: L.winner, finishDeadline: L.finishDeadline };
