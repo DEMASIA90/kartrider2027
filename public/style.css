@@ -1746,3 +1746,62 @@ body[data-orientation="portrait"] .right-tools button svg { width:17px; height:1
 #sound[aria-pressed="false"] { color:#ff9c8f; opacity:1; }
 .orientation-btn { display:inline-flex; align-items:center; gap:6px; }
 .orientation-btn svg { width:18px; height:18px; flex:none; color:var(--lime); }
+
+/* ================================================================ v0.13 */
+/* booster: the edges of the screen blur with speed (centre stays sharp so you can still steer) */
+#speedblur {
+  position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .22s ease-out;
+  -webkit-backdrop-filter:blur(7px) saturate(1.15); backdrop-filter:blur(7px) saturate(1.15);
+  -webkit-mask-image:radial-gradient(ellipse 58% 52% at 50% 58%, transparent 38%, rgba(0,0,0,.65) 62%, #000 88%);
+  mask-image:radial-gradient(ellipse 58% 52% at 50% 58%, transparent 38%, rgba(0,0,0,.65) 62%, #000 88%);
+}
+body.fx-boost #speedblur { opacity:1; }
+body.fx-boost.fx-instant #speedblur { opacity:.7; }
+
+/* ---- phone pad (v0.13): ◀ left · ▶ right, BOOST above ◀, items above ▶ ---- */
+#touch { position:absolute; inset:0; height:auto; pointer-events:none; }
+#touch .pad { position:absolute; bottom:calc(18px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:12px; pointer-events:none; }
+#touch .pad-left { left:max(14px, env(safe-area-inset-left)); }
+#touch .pad-right { right:max(14px, env(safe-area-inset-right)); }
+#touch .pad > *, #touch .pad-items > * { pointer-events:auto; }
+#touch .pad-key {
+  position:relative; width:clamp(88px, 24cqw, 112px); height:clamp(88px, 24cqw, 112px); border-radius:28px;
+  background:#0d1a2ccc; border:2px solid #ffffff66; display:grid; place-items:center; touch-action:none;
+  -webkit-user-select:none; user-select:none; box-shadow:0 6px 18px #0006; transition:background .08s, border-color .08s;
+}
+#touch .pad-key .arrow { width:34%; height:34%; border-left:7px solid #fff; border-bottom:7px solid #fff; border-radius:3px; }
+#keyL .arrow { transform:translateX(18%) rotate(45deg); }
+#keyR .arrow { transform:translateX(-18%) rotate(-135deg); }
+#touch .pad-key small { position:absolute; bottom:8px; font:800 12px "Barlow Condensed", Arial; letter-spacing:1px; color:#6ff2ff; opacity:0; transition:opacity .08s; }
+#touch .pad-key.active { background:#2a4f7add; border-color:#edff50; }
+#touch .pad-key.drift-mode { border-color:#6ff2ff; box-shadow:0 0 0 3px #6ff2ff55, 0 6px 18px #0006; }
+#touch .pad-key.drift-mode small { opacity:1; }
+#touch .pad-key.drift-mode .arrow { opacity:.45; }
+#touch .pad-key.drift-mode.active { background:#1f6f8add; }
+#touch .pad-small {
+  width:clamp(58px, 16cqw, 70px); height:clamp(58px, 16cqw, 70px); border-radius:50%; display:grid; place-content:center; justify-items:center;
+  font:800 12px/1 "Barlow Condensed", Arial; letter-spacing:.5px; background:#1a3150d6; border:2px solid #ffffff70; touch-action:none; color:#fff; margin:0;
+}
+#touch .pad-items { display:flex; gap:10px; }
+#touch .pad-small.item span { font-size:26px; line-height:1; }
+#touch .pad-small.item small { margin-top:2px; font-size:9px; opacity:.85; }
+#touch .pad-small.item.full-slot { border-color:#edff50; box-shadow:0 0 14px #edff5055; }
+#ibBtn { background:radial-gradient(circle at 50% 35%, #3a6db0, #142a48 70%); border-color:#7fc4ff99; }
+#ibBtn b { font-size:14px; letter-spacing:1px; }
+#ibBtn small { font-size:10px; color:#bfe3ff; margin-top:2px; }
+#ibBtn.ready { border-color:#6ff2ff; background:radial-gradient(circle at 50% 35%, #9ff6ff, #1f8fc0 70%); color:#06263a; box-shadow:0 0 0 4px #6ff2ff66, 0 0 26px #6ff2ff; animation:ibPulse .25s ease-in-out infinite alternate; }
+#ibBtn.ready small { color:#06263a; }
+@keyframes ibPulse { to { transform:scale(1.08); } }
+#touch button.active:not(.pad-key) { filter:brightness(1.35); }
+/* speedometer at the bottom centre between the two keys, drift gauge under it (phone) */
+.pad-gauge { display:none; }
+@media (pointer:coarse) {
+  body[data-orientation] .bottom-hud { top:auto; left:50%; right:auto; transform:translateX(-50%); bottom:calc(14px + env(safe-area-inset-bottom)); }
+  body[data-orientation] .bottom-hud .speed { position:static; display:flex; flex-direction:column; align-items:center; }
+  body[data-orientation] .speedring { width:74px; height:74px; padding:4px; }
+  body[data-orientation] .speed strong { font-size:27px; }
+  body[data-orientation] .speed small { font-size:9px; }
+  body[data-orientation] .speed > span { font-size:11px; }
+  .pad-gauge { display:block; width:86px; height:6px; margin-top:3px; border-radius:4px; background:#0c1a2cc0; border:1px solid #ffffff55; overflow:hidden; }
+  .pad-gauge i { display:block; height:100%; width:0; background:linear-gradient(90deg,#3eeaff,#dfff4e); }
+}

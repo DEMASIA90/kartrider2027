@@ -1,4 +1,4 @@
-import { safeKart } from "./karts.mjs?v=0.12.0";
+import { safeKart } from "./karts.mjs?v=0.13.0";
 // TURBO KART — serverless online play.
 // The host's browser runs the race (same code as solo) and talks to every guest over WebRTC DataChannels.
 // Firebase Realtime Database is only used as a tiny "signaling" mailbox (room code, offer/answer),

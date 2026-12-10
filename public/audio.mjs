@@ -9,6 +9,10 @@ const themes = {
   ice:     {bpm:142, key:5,  roots:[45,41,48,43,45,41,48,43], minor:[1,0,0,0,1,0,0,0], lead:'sine'},
   city:    {bpm:158, key:0,  roots:[45,45,41,43,45,48,41,40], minor:[1,1,0,0,1,0,0,0], lead:'square'},
   coast:   {bpm:148, key:4,  roots:[48,45,41,43,48,45,41,43], minor:[0,1,0,0,0,1,0,0], lead:'triangle'},
+  gangnam:   {bpm:158, key:0,  roots:[45,45,41,43,45,48,41,40], minor:[1,1,0,0,1,0,0,0], lead:'square'},
+  gangbyeon: {bpm:150, key:4,  roots:[48,45,41,43,48,45,41,43], minor:[0,1,0,0,0,1,0,0], lead:'triangle'},
+  bongcheon: {bpm:144, key:2,  roots:[48,43,45,41,48,43,41,43], minor:[0,0,1,0,0,0,0,0], lead:'triangle'},
+  dsr:       {bpm:146, key:5,  roots:[45,41,48,43,45,41,48,43], minor:[1,0,0,0,1,0,0,0], lead:'sine'},
   results: {bpm:108, key:2,  roots:[48,41,43,48,45,41,43,48], minor:[0,0,0,0,1,0,0,0], lead:'sine'},
 };
 // Each row is a composed one-bar melodic phrase. -1 = rest; intervals are relative to the bar chord.
@@ -25,7 +29,7 @@ const phrases = [
 export class KartAudio {
   constructor({enabled=true,music=.52,sfx=.8,onChange=()=>{},Context=globalThis.AudioContext||globalThis.webkitAudioContext}={}) {
     this.enabled=enabled; this.music=clamp(music); this.sfx=clamp(sfx); this.onChange=onChange; this.Context=Context;
-    this.scene='menu'; this.map='village'; this.final=false; this.hidden=false; this.step=0; this.next=0; this.voices=new Set(); this.lastFx=new Map(); this.engine=null; this.warned=false; this.started=false; this.everUnlocked=false;
+    this.scene='menu'; this.map='gangnam'; this.final=false; this.hidden=false; this.step=0; this.next=0; this.voices=new Set(); this.lastFx=new Map(); this.engine=null; this.warned=false; this.started=false; this.everUnlocked=false;
   }
   async unlock() {
     if (!this.enabled || this.hidden || !this.Context) return false;

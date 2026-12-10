@@ -1,7 +1,9 @@
 // Single source of truth for garage, host physics and guest prediction.
 // v0.12: nine road cars (original designs by body type, no drivers). Every car has 30 stat points; 5 = baseline.
 // stats: [최고속도, 재가속, 부스터 충전, 무게, 피격 회복, 조향]
-const make = (id, name, type, color, accent, shape, stats, desc) => Object.freeze({id, name, type, color, accent, shape, stats:Object.freeze(stats), desc});
+// size: [width, length] of the body — also the collision box
+const SIZE = {suv:[1.95,4.45], roadster:[1.82,4.05], truck:[1.76,4.75], hatch:[1.8,4.0], van:[1.92,5.05], offroad:[1.96,4.62], wedge:[2.06,4.62], midship:[2.0,4.52], gt:[1.96,4.72]};
+const make = (id, name, type, color, accent, shape, stats, desc) => Object.freeze({id, name, type, color, accent, shape, stats:Object.freeze(stats), desc, size:Object.freeze(SIZE[shape])});
 export const KARTS = Object.freeze([
   make('crest','크레스트','프리미엄 SUV · 밸런스',0x2f4b63,0xd9e2ea,'suv',[5,5,5,6,5,4],'넉넉한 차체의 고급 SUV. 어떤 맵에서도 무난한 기본형'),
   make('zephyr','제피르','로드스터 · 부스터',0x20bcd4,0xf4f7f9,'roadster',[5,5,9,2,4,5],'뚜껑 없는 2인승 로드스터. 드리프트 게이지가 가장 빨리 찬다'),
@@ -21,3 +23,4 @@ const profiles = new Map(KARTS.map(k=>{
   return [k.id,Object.freeze({speed:1+(s-5)*.009, accel:1+(a-5)*.075, charge:1+(b-5)*.11, mass:1+(m-5)*.12, recovery:1+(r-5)*.10, handling:1+(h-5)*.035})];
 }));
 export const kartPhysics = id => profiles.get(id) || profiles.get('crest');
+export const kartSize = id => getKart(id).size;

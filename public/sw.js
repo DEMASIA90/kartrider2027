@@ -1,5 +1,5 @@
-// KartRider v0.12 — network-first, exact-version offline cache.
-const VERSION = '0.12.0';
+// KartRider v0.13 — network-first, exact-version offline cache.
+const VERSION = '0.13.0';
 const CACHE = 'turbo-kart-v10-' + VERSION;
 const base = self.registration.scope;
 const abs = p => new URL(p, base).href;

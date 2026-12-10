@@ -1,11 +1,11 @@
-import { stageOrientation, localDelta } from "./view-config.mjs?v=0.12.0";
-import { KartAudio } from "./audio.mjs?v=0.12.0";
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.12.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.12.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.12.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.12.0";
-import { NetSync } from "./netsync.mjs?v=0.12.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.12.0";
+import { stageOrientation, localDelta } from "./view-config.mjs?v=0.13.0";
+import { KartAudio } from "./audio.mjs?v=0.13.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.13.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.13.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.13.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.13.0";
+import { NetSync } from "./netsync.mjs?v=0.13.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.13.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -22,7 +22,7 @@ const ICON = {
 $("resetKart").innerHTML = ICON.reset;
 $("exit").innerHTML = ICON.close;
 let selectedKart = "crest", draftKart = "crest";
-let selected = "village",
+let selected = "gangnam",
   visual,
   local,
   net = null,
@@ -50,7 +50,7 @@ let selected = "village",
 // Physical key codes (e.code) so Korean IME / layouts don't matter.
 const keys = new Set(),
   touch = new Set();
-const input = { gas: 0, brake: 0, steer: 0, drift: false, use: 0, use2: 0, swap: 0, reset: 0 };
+const input = { gas: 0, brake: 0, steer: 0, drift: false, use: 0, use2: 0, swap: 0, reset: 0, ib: 0 };
 const keyMap = {
   ArrowUp: "gas",
   KeyW: "gas",
@@ -71,13 +71,14 @@ const keyMap = {
 // fallback for browsers / IMEs that report an empty e.code
 const legacy = { 38: "ArrowUp", 40: "ArrowDown", 37: "ArrowLeft", 39: "ArrowRight", 16: "ShiftLeft", 49: "Digit1", 50: "Digit2", 97: "Numpad1", 98: "Numpad2", 82: "KeyR", 87: "KeyW", 65: "KeyA", 83: "KeyS", 68: "KeyD" };
 const codeOf = (e) => e.code || legacy[e.keyCode] || "";
-const commands = new Set(["use", "use2", "reset"]);
+const commands = new Set(["use", "use2", "reset", "ib"]);
 function activate(k) {
   if (!commands.has(k)) return;
   input[k]++;
   // instant local feedback (the result arrives with the next simulation step)
   if (k === "use") pulse($("slot0"));
   if (k === "use2") pulse($("slot1"));
+  if (k === "ib") pulse($("ibBtn"));
 }
 function pulse(el) {
   el.classList.remove("press");
@@ -112,8 +113,7 @@ window.addEventListener("blur", () => {
   keys.clear();
   touch.clear();
   document.querySelectorAll("#touch button").forEach((b) => b.classList.remove("active"));
-  stick.id = null;
-  stick.nx = stick.ny = 0;
+  resetPad();
 });
 // accidental Ctrl+W during a race (cannot be blocked by pages) → ask before leaving
 window.addEventListener("beforeunload", (e) => {
@@ -122,7 +122,7 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = "";
   }
 });
-for (const b of document.querySelectorAll("#touch button")) {
+for (const b of document.querySelectorAll("#touch button[data-key]")) {
   const k = b.dataset.key;
   b.addEventListener("pointerdown", (e) => {
     e.preventDefault();
@@ -139,61 +139,44 @@ for (const b of document.querySelectorAll("#touch button")) {
   b.addEventListener("pointercancel", up);
   b.addEventListener("lostpointercapture", up);
 }
-// ---- right-thumb analog stick (fixed in place; touch anywhere on the right side, direction is measured from its center)
-const stick = { id: null, nx: 0, ny: 0 };
-{
-  const zone = document.getElementById("stick"),
-    base = zone.querySelector(".stick-base"),
-    knob = base.querySelector("em");
-  const move = (e) => {
-    const r = base.getBoundingClientRect(),
-      R = r.width * 0.42;
-    const turn = Number(getComputedStyle(document.body).getPropertyValue('--stage-turn')) || 0;
-    let {x:dx,y:dy} = localDelta(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2), turn);
-    const d = Math.hypot(dx, dy);
-    if (d > R) {
-      dx *= R / d;
-      dy *= R / d;
-    }
-    stick.nx = dx / R;
-    stick.ny = dy / R;
-    knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-    zone.classList.toggle("up", stick.ny < -0.3);
-    zone.classList.toggle("down", stick.ny > 0.35);
-  };
-  const end = (e) => {
-    if (e.pointerId !== stick.id) return;
-    resetStick();
-  };
-  function resetStick() {
-    const pointerId = stick.id;
-    stick.id = null;
-    if (pointerId !== null && zone.hasPointerCapture(pointerId)) zone.releasePointerCapture(pointerId);
-    stick.nx = stick.ny = 0;
-    knob.style.transform = "translate(-50%, -50%)";
-    zone.classList.remove("active", "up", "down");
+// ---- phone pad: ◀ key on the left, ▶ key on the right. The key pressed first steers;
+// pressing the other one while holding it = DRIFT (like holding a direction + Shift on PC).
+const touchUI = matchMedia("(pointer: coarse)").matches;
+const pad = { order: [] }; // keys currently held, in press order: "L" / "R"
+function padRefresh() {
+  const first = pad.order[0];
+  for (const [side, el] of [["L", $("keyL")], ["R", $("keyR")]]) {
+    el.classList.toggle("active", pad.order.includes(side));
+    el.classList.toggle("drift-mode", !!first && first !== side); // shows "DRIFT" on the other key
   }
-  zone.addEventListener("tk-reset", resetStick);
-  zone.addEventListener("pointerdown", (e) => {
+}
+function resetPad() {
+  pad.order = [];
+  padRefresh();
+}
+for (const [side, id] of [["L", "keyL"], ["R", "keyR"]]) {
+  const el = $(id);
+  el.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (stick.id !== null) return;
-    stick.id = e.pointerId;
-    zone.setPointerCapture(e.pointerId);
-    zone.classList.add("active");
-    move(e);
+    el.setPointerCapture(e.pointerId);
+    if (!pad.order.includes(side)) pad.order.push(side);
+    padRefresh();
   });
-  zone.addEventListener("pointermove", (e) => e.pointerId === stick.id && move(e));
-  zone.addEventListener("pointerup", end);
-  zone.addEventListener("pointercancel", end);
-  zone.addEventListener("lostpointercapture", end);
+  const up = () => {
+    pad.order = pad.order.filter((k) => k !== side);
+    padRefresh();
+  };
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, up);
 }
 function readInput() {
   const held = (k) => touch.has(k) || [...keys].some((c) => keyMap[c] === k);
-  const dead = (v, d = 0.18) => (Math.abs(v) < d ? 0 : Math.sign(v) * Math.min(1, (Math.abs(v) - d) / (1 - d)));
-  input.gas = held("gas") || stick.ny < -0.3 ? 1 : 0;
-  input.brake = held("brake") || stick.ny > 0.35 ? 1 : 0;
-  input.steer = clamp(Number(held("left")) - Number(held("right")) - dead(stick.nx), -1, 1);
-  input.drift = held("drift");
+  // phone: always accelerating — switched on just before GO so the start booster fires by itself
+  const auto = touchUI && game && game.time > -0.28;
+  const first = pad.order[0];
+  input.gas = held("gas") || auto ? 1 : 0;
+  input.brake = held("brake") ? 1 : 0;
+  input.steer = clamp(Number(held("left")) - Number(held("right")) + (first === "L" ? 1 : first === "R" ? -1 : 0), -1, 1);
+  input.drift = held("drift") || pad.order.length > 1;
   return input;
 }
 
@@ -228,7 +211,7 @@ updateAudioUI();
 let screenMode = 'portrait'; // Preferred RACE mode only; every launch starts portrait.
 function clearDrivingControls() {
   keys.clear(); touch.clear();
-  $('stick').dispatchEvent(new Event('tk-reset'));
+  resetPad();
   for (const button of document.querySelectorAll('#touch button')) button.classList.remove('active');
 }
 // PC (mouse + keyboard): the game uses the whole window; portrait/landscape switching is for phones and tablets
@@ -342,7 +325,7 @@ function view(next) {
   mode = next;
   applyOrientation();
   clearDrivingControls();
-  audio.setScene(next, next === "race" ? game?.map : "village");
+  audio.setScene(next, next === "race" ? game?.map : "gangnam");
   show("menu", next === "menu");
   show("lobby", next === "lobby");
   show("hud", next === "race");
@@ -360,7 +343,7 @@ function begin(s, id, kind, source) {
   game = s;
   seq = s.events?.length ? s.events.at(-1).id : 0;
   toastUntil = bannerUntil = 0;
-  input.use = input.use2 = input.swap = input.reset = 0;
+  input.use = input.use2 = input.swap = input.reset = input.ib = 0;
   acc = 0;
   lastCount = lastAudioCount = "";
   setMap(s.map, source);
@@ -741,7 +724,7 @@ function banner(t, ms = 1600) {
   bannerUntil = performance.now() + ms;
 }
 function sound(type, volume=1) { return audio.effect(type, volume); }
-const driftBtn = document.querySelector('#touch [data-key="drift"]');
+const ibBtn = $("ibBtn");
 const touchItemBtn = [document.querySelector('#touch [data-key="use"]'), document.querySelector('#touch [data-key="use2"]')];
 function setSlot(i, k, it) {
   const b = $("slot" + i);
@@ -781,8 +764,9 @@ function hud(s) {
   $("speedRing").style.setProperty("--speed", `${clamp(Math.abs(r.speed) * 6.4 * 1.1, 0, 360)}deg`);
   $("charge").style.width = `${r.charge * 100}%`;
   $("charge").classList.toggle("full", r.charge >= 0.99);
-  driftBtn.style.setProperty("--g", r.charge.toFixed(3));
-  driftBtn.classList.toggle("full", r.charge >= 0.99);
+  $("padGauge").style.width = `${r.charge * 100}%`;
+  // BOOST button lights up during the 순간부스터 timing window right after a drift
+  ibBtn.classList.toggle("ready", (r.ibWindow || 0) > 0);
   $("status").textContent =
     r.finish !== null
       ? "FINISHED"
@@ -843,6 +827,7 @@ function hud(s) {
   $("warn").textContent = incoming ? (incoming.type === "missile" ? "⚠ 미사일 접근!" : "⚠ 물파리 접근!") : r.wrong ? "역주행!" : "";
   $("warn").className = incoming ? "danger" : r.wrong ? "wrong" : "";
   fx("boost", r.boost > 0);
+  fx("instant", r.boost > 0 && r.boostKind === "instant");
   fx("trap", r.trap > 0);
   fx("ink", r.ink > 0);
   fx("shrink", r.shrink > 0);
@@ -1006,7 +991,7 @@ function simulate(dt) {
       p2p.tick(game, dt);
     }
   } else if (isGuest()) {
-    const cmd = input.use + input.use2 + input.reset;
+    const cmd = input.use + input.use2 + input.reset + input.ib;
     p2p.input({ ...input }, dt, cmd !== simulate.lastCmd);
     simulate.lastCmd = cmd;
     if (sync) {
@@ -1018,7 +1003,7 @@ function simulate(dt) {
     if (sync) game = sync.frame(input, dt);
     sendClock += dt;
     // send immediately when a command key was pressed, otherwise ~15 Hz
-    const cmd = input.use + input.use2 + input.reset;
+    const cmd = input.use + input.use2 + input.reset + input.ib;
     if ((sendClock >= 0.065 || cmd !== simulate.lastCmd) && !inflight) {
       simulate.lastCmd = cmd;
       sendClock = 0;

@@ -3,7 +3,7 @@
 //  · my own kart, P2P (owner mode): simulated only here. The host follows my reported state and sends me the effects
 //    it decides (hits, shield, item boosts). No correction → no pulling back.
 //  · my own kart, LAN server mode: client-side prediction gently corrected toward the server's state.
-import { makeTrack, step, angleDiff, stateOf, applyFx } from "./core.mjs?v=0.12.0";
+import { makeTrack, step, angleDiff, stateOf, applyFx } from "./core.mjs?v=0.13.0";
 
 const RELAY = new Set(["jump", "land", "pad", "wall", "instant", "respawn", "reset", "fall", "escape", "bump"]);
 const GHOST_KEYS = ["id", "kart", "x", "z", "y", "heading", "yaw", "speed", "progress", "finish", "fall", "air", "s"];
@@ -92,7 +92,7 @@ export class NetSync {
     if (!this.pred) {
       const p = JSON.parse(JSON.stringify(H));
       Object.assign(p, { driftTime: 0, ibWindow: 0, padCd: 0, wallCd: 0, gasPrev: +input.gas || 0, steerPrev: 0, startDone: true, onRamp: false, wrongT: 0, ghost: false, remote: false });
-      p.last = { use: 0, use2: 0, swap: 0, reset: +input.reset || 0 };
+      p.last = { use: 0, use2: 0, swap: 0, reset: +input.reset || 0, ib: +input.ib || 0 };
       this.pred = p;
       this.mini = { track: this.track, racers: [p], boxes: [], hazards: [], events: [], time: L.time, laps: 99, phase: "racing", winner: null, finishDeadline: null, random: () => 0.5, seq: 0 };
       for (const fx of this.pendingFx.splice(0)) applyFx(this.mini, p, fx);
@@ -110,7 +110,7 @@ export class NetSync {
     }
     mini.racers = [p, ...ghosts];
     p.items = H.items.slice();
-    p.input = { gas: +input.gas || 0, brake: +input.brake || 0, steer: +input.steer || 0, drift: !!input.drift, use: 0, use2: 0, swap: 0, reset: +input.reset || 0 };
+    p.input = { gas: +input.gas || 0, brake: +input.brake || 0, steer: +input.steer || 0, drift: !!input.drift, use: 0, use2: 0, swap: 0, reset: +input.reset || 0, ib: +input.ib || 0 };
     mini.time = L.time + (this.now() - this.latestAt) / 1000;
     mini.phase = "racing";
     this.acc += dt;

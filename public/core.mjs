@@ -1,4 +1,4 @@
-import { KARTS, getKart, kartPhysics } from "./karts.mjs?v=0.12.0";
+import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=0.13.0";
 // TURBO KART — shared race rules (no Three.js / DOM). Runs in browser (solo) and on the server (online).
 // v0.2: 2x wider tracks, elevation, dash panels, jump ramps (+ gaps), KartRider-style item mode, start/instant boost.
 
@@ -9,137 +9,155 @@ export const KART = { max: 34, boostMax: 50, accel: 17, boostAccel: 32, brake: 3
 //  boost: dash panel { lane: center (-1..1 of half width), span: fraction of full width, len }
 //  jump:  ramp spanning whole road { len, h, gap? } — gap = missing road after the ramp (fall = respawn)
 //  ice:   low-grip zone { t, len }
+// ---------------------------------------------------------------- city maps (v0.13)
+// Loops through real streets, in their real order and direction, scaled down for racing (1 unit ≈ 3 m).
+// corners: [x(east), z(north), y(height)] — city blocks, rounded with short arcs so the streets stay straight.
+// cross: positions (0..1 of a lap) of crossing streets · signs: overhead road signs.
+function cityLoop(corners, r, step = 55) {
+  const n = corners.length,
+    C = corners;
+  // per corner: incoming / outgoing directions, turn angle and tangent length of the circular fillet
+  const info = C.map((P, i) => {
+    const A = C[(i - 1 + n) % n],
+      B = C[(i + 1) % n];
+    const lin = Math.hypot(P[0] - A[0], P[1] - A[1]),
+      lout = Math.hypot(B[0] - P[0], B[1] - P[1]);
+    const din = [(P[0] - A[0]) / lin, (P[1] - A[1]) / lin],
+      dout = [(B[0] - P[0]) / lout, (B[1] - P[1]) / lout];
+    const phi = Math.acos(Math.max(-1, Math.min(1, din[0] * dout[0] + din[1] * dout[1]))),
+      tanH = Math.tan(phi / 2);
+    const tl = Math.min((P[3] ?? r) * tanH, lin * 0.42, lout * 0.42);
+    return { P, din, dout, phi, tanH, tl, lout, cr: din[0] * dout[1] - din[1] * dout[0] };
+  });
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const { P, din, phi, tanH, tl, lout, cr } = info[i],
+      B = C[(i + 1) % n],
+      y = P[2] || 0;
+    const R = tanH > 1e-4 ? tl / tanH : 0;
+    if (R < 1e-3 || phi < 0.02) out.push([P[0], P[1], y]);
+    else {
+      // circular arc from the end of the incoming street to the start of the outgoing street
+      const p1 = [P[0] - din[0] * tl, P[1] - din[1] * tl];
+      const perp = cr > 0 ? [-din[1], din[0]] : [din[1], -din[0]];
+      const O = [p1[0] + perp[0] * R, p1[1] + perp[1] * R];
+      const v = [p1[0] - O[0], p1[1] - O[1]],
+        k = Math.max(3, Math.ceil(phi / 0.18)),
+        sg = cr > 0 ? 1 : -1;
+      for (let j = 0; j <= k; j++) {
+        const a = (sg * phi * j) / k,
+          ca = Math.cos(a),
+          sa = Math.sin(a);
+        out.push([O[0] + v[0] * ca - v[1] * sa, O[1] + v[0] * sa + v[1] * ca, y]);
+      }
+    }
+    // straight street to the next corner: intermediate points keep it straight
+    const L = lout - tl - info[(i + 1) % n].tl,
+      k = Math.floor(L / step);
+    for (let j = 1; j <= k; j++) {
+      const u = (tl + (L * j) / (k + 1)) / lout;
+      out.push([P[0] + (B[0] - P[0]) * u, P[1] + (B[1] - P[1]) * u, y + ((B[2] || 0) - y) * u]);
+    }
+  }
+  return out;
+}
 export const MAPS = [
   {
-    id: "village",
-    name: "빌리지 숲길",
-    en: "FOREST VILLAGE",
+    id: "gangnam",
+    sky: 0x9cc8ef, ground: 0x8e9496, road: 0x3b3f46, accent: 0x2f7dff,
+    name: "강남대로",
+    en: "GANGNAM-DAERO",
     level: "EASY",
-    desc: "완만한 언덕 · 점프대 2 · 대쉬판 4",
-    width: 26,
+    desc: "강남역 → 신논현 → 봉은사로 → 언주로 → 테헤란로",
+    width: 30,
     grip: 1,
-    sky: 0x8fd3ff,
-    ground: 0x6fb35a,
-    road: 0x50596a,
-    accent: 0xff6153,
-    points: [
-      [0, 0, 0], [0, 132, 0], [56, 224, 3], [170, 236, 7], [248, 166, 6], [214, 64, 2],
-      [136, 24, 0], [140, -72, 2], [62, -128, 5], [-36, -84, 2],
+    points: cityLoop([[0, 0, 0], [-75, 310, 0], [200, 375, 0], [335, 150, 0]], 50),
+    cross: [0, 0.13, 0.26, 0.38, 0.5, 0.62, 0.76, 0.88],
+    signs: [
+      { t: 0.05, text: "강남대로", sub: "↑ 신논현역 · 신사" },
+      { t: 0.31, text: "봉은사로", sub: "→ 언주역 · 삼성동" },
+      { t: 0.54, text: "언주로", sub: "↓ 역삼 · 도곡" },
+      { t: 0.8, text: "테헤란로", sub: "← 역삼역 · 강남역" },
     ],
     features: [
-      { type: "boost", t: 0.06, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.3, lane: -0.45, span: 0.38, len: 8 },
-      { type: "boost", t: 0.61, lane: 0, span: 0.45, len: 8 },
-      { type: "jump", t: 0.65, len: 11, h: 2.3 },
-      { type: "boost", t: 0.85, lane: 0.45, span: 0.38, len: 8 },
-      { type: "jump", t: 0.945, len: 9, h: 1.6 },
+      { type: "boost", t: 0.08, lane: 0, span: 0.4, len: 8 },
+      { type: "boost", t: 0.45, lane: -0.35, span: 0.35, len: 8 },
+      { type: "boost", t: 0.7, lane: 0.35, span: 0.35, len: 8 },
     ],
   },
   {
-    id: "desert",
-    name: "선셋 캐니언",
-    en: "SUNSET CANYON",
+    id: "gangbyeon",
+    sky: 0xf2c79a, ground: 0x6f9a52, road: 0x43464c, accent: 0x2fb8a0,
+    name: "강변북로",
+    en: "GANGBYEON EXPRESSWAY",
+    level: "HARD",
+    desc: "강변북로 → 한남대교 → 올림픽대로 → 반포대교, 한강을 한 바퀴",
+    width: 28,
+    grip: 1,
+    points: cityLoop(
+      [[0, 268, 2], [215, 296, 2, 60], [425, 282, 2], [462, 205, 4, 32], [474, 125, 7], [484, 40, 4], [436, -12, 2, 32], [215, -32, 2, 60], [30, -8, 2], [-12, 52, 4, 32], [-22, 130, 7], [-14, 212, 4]],
+      42,
+      60,
+    ),
+    river: { c: 128, half: 70, amp: 8, freq: 1 / 160 },
+    cross: [],
+    signs: [
+      { t: 0.04, text: "강변북로", sub: "→ 한남대교 · 구리", green: true },
+      { t: 0.3, text: "한남대교", sub: "↓ 강남 · 신사", green: true },
+      { t: 0.5, text: "올림픽대로", sub: "← 반포 · 김포공항", green: true },
+      { t: 0.8, text: "반포대교", sub: "↑ 용산 · 서울역", green: true },
+    ],
+    features: [
+      { type: "boost", t: 0.12, lane: 0, span: 0.45, len: 8 },
+      { type: "boost", t: 0.37, lane: 0, span: 0.45, len: 8 },
+      { type: "boost", t: 0.6, lane: -0.35, span: 0.35, len: 8 },
+      { type: "boost", t: 0.87, lane: 0, span: 0.45, len: 8 },
+    ],
+  },
+  {
+    id: "bongcheon",
+    sky: 0xa8d0f2, ground: 0x7d9b5c, road: 0x3e4148, accent: 0xff8a3d,
+    name: "봉천동 아파트길",
+    en: "BONGCHEON HILLS",
     level: "NORMAL",
-    desc: "협곡 낙하 점프 · 고원 · 대쉬판 5",
+    desc: "남부순환로 → 서울대입구역 → 관악로 언덕 → 아파트 단지 골목",
+    width: 22,
+    grip: 1,
+    points: cityLoop([[0, 0, 2], [380, 10, 0], [395, -210, 12], [300, -265, 17, 30], [205, -205, 21, 30], [115, -265, 23, 30], [25, -205, 15, 30], [-25, -100, 7]], 36, 50),
+    cross: [0, 0.16, 0.3],
+    signs: [
+      { t: 0.06, text: "남부순환로", sub: "→ 서울대입구역 · 사당" },
+      { t: 0.33, text: "관악로", sub: "↓ 서울대 · 봉천동" },
+      { t: 0.62, text: "봉천로", sub: "← 아파트 단지" },
+    ],
+    features: [
+      { type: "boost", t: 0.1, lane: 0, span: 0.45, len: 8 },
+      { type: "boost", t: 0.4, lane: 0, span: 0.45, len: 8 },
+      { type: "boost", t: 0.82, lane: 0, span: 0.45, len: 8 },
+    ],
+  },
+  {
+    id: "dsr",
+    sky: 0x9fd0f5, ground: 0x7a9a68, road: 0x3d4047, accent: 0x1f5fb0,
+    name: "삼성 DSR타워",
+    en: "DSR TOWER",
+    level: "NORMAL",
+    desc: "삼성전자로 · 캠퍼스 순환도로 · DSR타워",
     width: 24,
-    grip: 0.96,
-    sky: 0xffc08a,
-    ground: 0xdca25d,
-    road: 0x9c6b43,
-    accent: 0xffd15a,
-    points: [
-      [0, 0, 0], [0, 132, 2], [84, 216, 6], [190, 166, 9], [196, 60, 9], [270, -10, 9],
-      [318, -116, 5], [238, -196, 2], [130, -178, 1], [40, -150, 0], [-50, -140, 0], [-100, -96, 0], [-86, -42, 0], [-32, -40, 0],
-    ],
-    features: [
-      { type: "boost", t: 0.05, lane: 0, span: 0.5, len: 8 },
-      { type: "boost", t: 0.355, lane: 0, span: 0.55, len: 8 },
-      { type: "jump", t: 0.384, len: 11, h: 2.4, gap: 15 },
-      { type: "boost", t: 0.5, lane: 0.42, span: 0.4, len: 8 },
-      { type: "boost", t: 0.655, lane: 0, span: 0.5, len: 8 },
-      { type: "jump", t: 0.7, len: 10, h: 2 },
-      { type: "boost", t: 0.87, lane: -0.42, span: 0.4, len: 8 },
-    ],
-  },
-  {
-    id: "ice",
-    name: "프로즌 하버",
-    en: "FROZEN HARBOR",
-    level: "HARD",
-    desc: "빙판 구간 · 다운힐 · 크레바스 점프",
-    width: 23,
-    grip: 0.72,
-    sky: 0xa9c8f7,
-    ground: 0xdcecf8,
-    road: 0x6f93b0,
-    accent: 0x55e9ff,
-    points: [
-      [0, 0, 0], [0, 118, 0], [76, 182, 3], [158, 124, 8], [108, 44, 12], [182, -16, 14],
-      [278, 24, 12], [324, -80, 8], [240, -170, 4], [130, -130, 2], [48, -210, 1], [-46, -150, 0], [-76, -54, 0],
-    ],
-    features: [
-      { type: "boost", t: 0.05, lane: 0, span: 0.5, len: 8 },
-      { type: "ice", t: 0.18, len: 100 },
-      { type: "boost", t: 0.39, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.608, lane: 0, span: 0.55, len: 8 },
-      { type: "jump", t: 0.637, len: 10, h: 2.2, gap: 12 },
-      { type: "ice", t: 0.74, len: 80 },
-      { type: "boost", t: 0.95, lane: 0.4, span: 0.4, len: 8 },
-    ],
-  },
-  {
-    id: "city",
-    name: "네온 시티 고가도로",
-    en: "NEON CITY",
-    level: "NORMAL",
-    desc: "야간 · 고가도로 낙하 점프 · 대쉬판 6",
-    width: 26,
     grip: 1,
-    sky: 0x1b2350,
-    ground: 0x2a2f3a,
-    road: 0x343a48,
-    accent: 0xff3df2,
-    flat: true,
-    points: [
-      [0, -20, 0], [0, 140, 0], [26, 186, 0], [104, 192, 0], [136, 160, 2], [140, 96, 6],
-      [176, 66, 9], [262, 66, 9], [300, 30, 6], [302, -50, 1], [290, -90, 0], [252, -104, 0], [52, -104, 0], [12, -92, 0], [0, -60, 0],
+    points: cityLoop([[0, 0, 0], [430, 0, 0], [470, 70, 0, 30], [450, 260, 0], [230, 330, 0, 70], [20, 270, 0], [-30, 80, 0, 30]], 40),
+    cross: [0, 0.27],
+    tower: [235, 205],
+    signs: [
+      { t: 0.08, text: "삼성전자로", sub: "→ 동탄 · 기흥" },
+      { t: 0.45, text: "DSR타워", sub: "← 정문 · 연구동" },
+      { t: 0.75, text: "캠퍼스 순환도로", sub: "↓ 주차장" },
     ],
     features: [
-      { type: "boost", t: 0.04, lane: -0.4, span: 0.38, len: 8 },
-      { type: "boost", t: 0.09, lane: 0.4, span: 0.38, len: 8 },
-      { type: "boost", t: 0.41, lane: 0, span: 0.5, len: 8 },
-      { type: "jump", t: 0.442, len: 10, h: 2.2, gap: 14 },
-      { type: "boost", t: 0.59, lane: 0, span: 0.5, len: 8 },
-      { type: "boost", t: 0.72, lane: -0.4, span: 0.38, len: 8 },
-      { type: "jump", t: 0.8, len: 9, h: 1.8 },
-      { type: "boost", t: 0.975, lane: 0, span: 0.5, len: 8 },
-    ],
-  },
-  {
-    id: "coast",
-    name: "트로피컬 코스트",
-    en: "TROPICAL COAST",
-    level: "HARD",
-    desc: "바다 위 2단 점프 · 해안 절벽",
-    width: 25,
-    grip: 0.98,
-    sky: 0x7fd0ff,
-    ground: 0xe8d39c,
-    road: 0x8a7258,
-    accent: 0x24d6c4,
-    sea: true,
-    points: [
-      [0, 0, 2], [0, 130, 3], [30, 200, 5], [90, 226, 6], [200, 226, 6], [262, 190, 5], [270, 110, 3],
-      [236, 40, 3], [284, -40, 4], [276, -120, 3], [236, -166, 3], [120, -170, 2], [56, -130, 2], [14, -64, 2],
-    ],
-    features: [
-      { type: "boost", t: 0.04, lane: 0, span: 0.5, len: 8 },
-      { type: "boost", t: 0.215, lane: 0, span: 0.55, len: 8 },
-      { type: "jump", t: 0.245, len: 10, h: 2.3, gap: 13 },
-      { type: "boost", t: 0.5, lane: 0.4, span: 0.4, len: 8 },
-      { type: "boost", t: 0.722, lane: 0, span: 0.55, len: 8 },
-      { type: "jump", t: 0.752, len: 10, h: 2.3, gap: 12 },
-      { type: "boost", t: 0.92, lane: -0.4, span: 0.4, len: 8 },
+      { type: "boost", t: 0.1, lane: 0, span: 0.45, len: 8 },
+      { type: "boost", t: 0.38, lane: 0.3, span: 0.35, len: 8 },
+      { type: "boost", t: 0.66, lane: 0, span: 0.45, len: 8 },
+      { type: "boost", t: 0.9, lane: -0.3, span: 0.35, len: 8 },
     ],
   },
 ];
@@ -318,7 +336,7 @@ export function project(track, x, z) {
   return out;
 }
 
-const empty = () => ({ gas: 0, brake: 0, steer: 0, drift: false, use: 0, use2: 0, swap: 0, reset: 0 });
+const empty = () => ({ gas: 0, brake: 0, steer: 0, drift: false, use: 0, use2: 0, swap: 0, reset: 0, ib: 0 });
 const BOT_NAMES = ["", "NEO", "MOMO", "BOLT", "LUNA", "JELLY", "KAI", "ROXY"];
 
 export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], count = 8, laps = 3, difficulty = "normal", seed = Date.now()) {
@@ -386,7 +404,7 @@ export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], co
       steerPrev: 0,
       startDone: false,
       input: empty(),
-      last: { use: 0, use2: 0, swap: 0, reset: 0 },
+      last: { use: 0, use2: 0, swap: 0, reset: 0, ib: 0 },
       aiClock: 0.5 + random() * 2,
       holdT: 0,
       skill: (difficulty === "easy" ? 0.84 : difficulty === "hard" ? 1.02 : 0.93) + random() * 0.07,
@@ -394,6 +412,8 @@ export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], co
       laneTarget: lane,
       laneClock: 2 + random() * 3,
       wallCd: 0,
+      kx: 0,
+      kz: 0,
     };
   });
   // item box rows (5 across), avoiding ramps / gaps / pads
@@ -443,6 +463,7 @@ export function setInput(race, id, data) {
     use2: n(data.use2, 0, 1e9),
     swap: n(data.swap, 0, 1e9),
     reset: n(data.reset, 0, 1e9),
+    ib: n(data.ib, 0, 1e9), // 순간부스터 button presses (phone)
   };
 }
 
@@ -834,6 +855,48 @@ function laneOf(T, f) {
   return (f.lane || 0) * (T.width / 2);
 }
 
+/** world velocity of a car (forward speed + knock-back slide) */
+function velocity(r) {
+  return { x: Math.sin(r.heading) * r.speed + (r.kx || 0), z: Math.cos(r.heading) * r.speed + (r.kz || 0) };
+}
+/** apply a velocity change from a collision: forward part → speed, sideways part → knock-back, plus a little spin */
+function knock(r, dvx, dvz, ax, az) {
+  const fx = Math.sin(r.heading),
+    fz = Math.cos(r.heading);
+  const along = dvx * fx + dvz * fz;
+  r.speed = clamp(r.speed + along, KART.reverse, KART.boostMax);
+  r.kx = (r.kx || 0) + (dvx - along * fx) * 1.15;
+  r.kz = (r.kz || 0) + (dvz - along * fz) * 1.15;
+  // torque: contact ahead of / behind the centre turns the car
+  const arm = ax * fx + az * fz;
+  const spin = clamp(((arm * (dvx * fz - dvz * fx)) / 4.5) * 0.06, -0.3, 0.3);
+  r.yaw += spin;
+  r.heading += spin * 0.7;
+}
+/** separating-axis test of two car boxes. Returns contact normal (from o to r) and depth, or null */
+function carContact(r, o) {
+  const [wr, lr] = kartSize(r.kart),
+    [wo, lo] = kartSize(o.kart);
+  const dx = r.x - o.x,
+    dz = r.z - o.z;
+  if (dx * dx + dz * dz > ((lr + lo) / 2) ** 2 + 1) return null;
+  const A = [
+    [Math.sin(r.heading), Math.cos(r.heading)],
+    [Math.cos(r.heading), -Math.sin(r.heading)],
+    [Math.sin(o.heading), Math.cos(o.heading)],
+    [Math.cos(o.heading), -Math.sin(o.heading)],
+  ];
+  // half extents: [along own forward, along own right]
+  const ext = (fwd, rgt, hl, hw, ax) => Math.abs(ax[0] * fwd[0] + ax[1] * fwd[1]) * hl + Math.abs(ax[0] * rgt[0] + ax[1] * rgt[1]) * hw;
+  let best = null;
+  for (const ax of A) {
+    const sep = dx * ax[0] + dz * ax[1];
+    const overlap = ext(A[0], A[1], lr / 2, wr / 2, ax) + ext(A[2], A[3], lo / 2, wo / 2, ax) - Math.abs(sep);
+    if (overlap <= 0) return null;
+    if (!best || overlap < best.depth) best = { depth: overlap, nx: sep < 0 ? -ax[0] : ax[0], nz: sep < 0 ? -ax[1] : ax[1] };
+  }
+  return best;
+}
 export function step(g, dt) {
   if (g.phase === "results") return;
   g.time += dt;
@@ -928,20 +991,18 @@ export function step(g, dt) {
     r.steerPrev = i.steer;
     const locked = r.stun > 0 || r.trap > 0;
     const gasEdge = i.gas && !r.gasPrev;
+    // 순간부스터: PC = press ↑ again after a drift, phone = BOOST button. Never automatic.
+    const ibPress = (i.ib || 0) !== (r.last.ib || 0);
+    r.last.ib = i.ib || 0;
     r.gasPrev = i.gas;
     // ---- drift / gauge / instant boost ----
     const wantDrift = !!i.drift && Math.abs(i.steer) > 0.12 && r.speed > 10 && !locked && !r.air;
     if (r.drift && !wantDrift) {
-      if (r.driftTime > 0.35) r.ibWindow = 0.42;
-      if (r.charge >= 1 && r.items.length < 2) {
-        r.items.push("boost");
-        r.charge = 0;
-        emit(g, "pickup", r, { item: "boost", gauge: true });
-      }
+      if (r.driftTime > 0.35) r.ibWindow = 0.5; // 순간부스터 timing window opens
       r.driftTime = 0;
       if (r.ai && r.ibWindow > 0 && g.random() < (r.skill - 0.8) * 2.5) r.pendingIB = true;
     }
-    if ((gasEdge || r.pendingIB) && r.ibWindow > 0 && !locked) {
+    if ((gasEdge || ibPress || r.pendingIB) && r.ibWindow > 0 && !locked) {
       r.ibWindow = 0;
       r.pendingIB = false;
       r.instant = 0.75;
@@ -954,6 +1015,12 @@ export function step(g, dt) {
     if (wantDrift) {
       r.driftTime += dt;
       r.charge = clamp(r.charge + dt * 0.26 * spec.charge * Math.abs(i.steer) * clamp(r.speed / KART.max, 0, 1.2), 0, 1);
+    }
+    // full drift gauge → booster item right away (or as soon as an item slot frees up), gauge back to empty
+    if (r.charge >= 1 && r.items.length < 2) {
+      r.items.push("boost");
+      r.charge = 0;
+      emit(g, "pickup", r, { item: "boost", gauge: true });
     }
     // ---- longitudinal ----
     const behindLead = clamp((lead - r.progress) / 360, 0, 1);
@@ -1001,6 +1068,15 @@ export function step(g, dt) {
     }
     r.x += Math.sin(r.heading) * r.speed * dt;
     r.z += Math.cos(r.heading) * r.speed * dt;
+    // knock-back from car collisions (sideways slide), fades out quickly
+    if (r.kx || r.kz) {
+      r.x += r.kx * dt;
+      r.z += r.kz * dt;
+      const f = Math.exp(-dt * 4.5);
+      r.kx *= f;
+      r.kz *= f;
+      if (Math.abs(r.kx) + Math.abs(r.kz) < 0.05) r.kx = r.kz = 0;
+    }
     // ---- walls ----
     let p = project(T, r.x, r.z);
     const edge = W / 2 - 0.9;
@@ -1080,39 +1156,43 @@ export function step(g, dt) {
     // ---- laps, item boxes, finish ----
     lapAndBoxes(g, r);
   }
-  // ---- kart-to-kart bumping ----
+  // ---- car-to-car collisions: oriented boxes the size of each car body ----
+  // Impulse along the contact normal (restitution 0.35): forward part changes speed, sideways part becomes a
+  // knock-back slide, off-centre hits add a little spin. Head-on hits cancel speed → a car can block another.
   for (let a = 0; a < g.racers.length; a++)
     for (let b = a + 1; b < g.racers.length; b++) {
       const r = g.racers[a],
         o = g.racers[b];
-      if (!alive(r) || !alive(o) || Math.abs(r.y - o.y) > 1.6) continue;
-      const dx = r.x - o.x,
-        dz = r.z - o.z,
-        d = Math.hypot(dx, dz);
       const fixedR = r.remote || r.ghost,
         fixedO = o.remote || o.ghost;
-      if (d > 0 && d < 1.9 && !(fixedR && fixedO)) {
-        const mr = kartPhysics(r.kart).mass, mo = kartPhysics(o.kart).mass;
-        const push = 1.9 - d,
-          pr = fixedR ? 0 : fixedO ? push : (push * mo) / (mr + mo),
-          po = fixedO ? 0 : fixedR ? push : (push * mr) / (mr + mo);
-        r.x += (dx / d) * pr;
-        r.z += (dz / d) * pr;
-        o.x -= (dx / d) * po;
-        o.z -= (dz / d) * po;
-        const rel = Math.abs(r.speed - o.speed);
-        if (rel > 5) {
-          const fast = r.speed > o.speed ? r : o,
-            slow = fast === r ? o : r;
-          const mf = kartPhysics(fast.kart).mass, ms = kartPhysics(slow.kart).mass;
-          const fixedFast = fast.remote || fast.ghost,
-            fixedSlow = slow.remote || slow.ghost;
-          if (!fixedFast) fast.speed *= 1 - 0.06 * ms / (mf + ms);
-          if (!fixedSlow) slow.speed = Math.min(slow.speed + rel * 0.5 * mf / (mf + ms), fast.speed);
-          if (!fixedFast && fast.wallCd === 0) {
-            fast.wallCd = 0.3;
-            emit(g, "bump", fast, { x: (r.x + o.x) / 2, y: (r.y + o.y) / 2 + 0.5, z: (r.z + o.z) / 2 });
-          }
+      if ((fixedR && fixedO) || !alive(r) || !alive(o) || Math.abs(r.y - o.y) > 1.6) continue;
+      const c = carContact(r, o);
+      if (!c) continue;
+      const mr = kartPhysics(r.kart).mass,
+        mo = kartPhysics(o.kart).mass;
+      const iR = fixedR ? 0 : 1 / mr,
+        iO = fixedO ? 0 : 1 / mo;
+      // separate (a fixed car is moved by its owner's device)
+      const sR = iR / (iR + iO),
+        sO = iO / (iR + iO);
+      r.x += c.nx * c.depth * sR;
+      r.z += c.nz * c.depth * sR;
+      o.x -= c.nx * c.depth * sO;
+      o.z -= c.nz * c.depth * sO;
+      // relative velocity along the normal (n points from o to r)
+      const vr = velocity(r),
+        vo = velocity(o);
+      const vrel = (vr.x - vo.x) * c.nx + (vr.z - vo.z) * c.nz;
+      if (vrel >= 0) continue;
+      const j = (-(1 + 0.35) * vrel) / (1 / mr + 1 / mo);
+      if (!fixedR) knock(r, (j / mr) * c.nx, (j / mr) * c.nz, o.x - r.x, o.z - r.z);
+      if (!fixedO) knock(o, (-j / mo) * c.nx, (-j / mo) * c.nz, r.x - o.x, r.z - o.z);
+      const power = -vrel;
+      if (power > 3) {
+        const who = fixedR ? o : r;
+        if (who.wallCd === 0 || who.wallCd === undefined) {
+          who.wallCd = 0.3;
+          emit(g, "bump", who, { x: (r.x + o.x) / 2, y: (r.y + o.y) / 2 + 0.5, z: (r.z + o.z) / 2, power: Math.min(1, power / 30) });
         }
       }
     }

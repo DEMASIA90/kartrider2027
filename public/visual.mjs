@@ -1,7 +1,7 @@
-import { chaseCamera } from "./view-config.mjs?v=0.12.0";
-import { getKart, kartPhysics } from "./karts.mjs?v=0.12.0";
+import { chaseCamera } from "./view-config.mjs?v=0.13.0";
+import { getKart, kartPhysics } from "./karts.mjs?v=0.13.0";
 // TURBO KART — rendering. Three.js scene (terrain, sky, PBR karts, particles, bloom) with a 2D canvas fallback.
-import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.12.0";
+import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.13.0";
 
 export const hex = (n) => "#" + n.toString(16).padStart(6, "0");
 // Safari / older Android WebViews may not implement CanvasRenderingContext2D.roundRect.
@@ -205,7 +205,73 @@ export async function createVisual(host, quality = "high") {
 }
 
 // ---------------------------------------------------------------- themes
+const URBAN_GROUND = [0x6f9a52, 0x86a95e, 0x9a9e9f, 0xb7bab9];
 const THEMES = {
+  gangnam: {
+    sky: [0x3f86d8, 0xd9ecfb, 0xb9c6cf],
+    sun: { dir: [-0.45, 0.7, 0.35], color: 0xfff1db, i: 3.3 },
+    hemi: [0xe3f0ff, 0x6c6f73, 0.85],
+    fog: [0xcfdde8, 200, 900],
+    exposure: 1.0,
+    env: 1.0,
+    bloom: [0.25, 0.45, 0.9],
+    terrain: { type: "urban", amp: 0, base: 0, c: URBAN_GROUND },
+    road: { base: "#3b3f46", grain: 0.07, center: "#ffc928", edge: "#f2f2ee", style: "korea", lanes: [0.17, 0.33, 0.67, 0.83] },
+    rail: "sidewalk",
+    curb: [0x9fa3a6, 0xb9bcbe],
+    mountains: 0x7f97a6,
+    scenery: "urban",
+    urban: "gangnam",
+  },
+  gangbyeon: {
+    sky: [0x2f74cf, 0xbfdcf2, 0x9fb5c2],
+    sun: { dir: [0.6, 0.55, 0.2], color: 0xfff0dc, i: 3.4 },
+    hemi: [0xe2efff, 0x5d6b6a, 0.85],
+    fog: [0xc6d9e6, 240, 1100],
+    exposure: 1.0,
+    env: 1.0,
+    bloom: [0.3, 0.5, 0.86],
+    terrain: { type: "urban", amp: 0, base: 0, c: URBAN_GROUND },
+    road: { base: "#43464c", grain: 0.07, center: null, edge: "#f2f2ee", style: "highway", lanes: [0.33, 0.67] },
+    rail: "barrier",
+    curb: [0xa7aaad, 0xa7aaad],
+    mountains: 0x6f8aa0,
+    water: { level: -3.2, deep: 0x103a4f, shallow: 0x24647a, sky: 0x5d8aa3 },
+    scenery: "urban",
+    urban: "gangbyeon",
+  },
+  bongcheon: {
+    sky: [0x4a8ee0, 0xe2f1fd, 0xc3d2d8],
+    sun: { dir: [0.4, 0.68, -0.5], color: 0xfff3e0, i: 3.2 },
+    hemi: [0xe6f2ff, 0x6a7058, 0.85],
+    fog: [0xd6e4ee, 180, 820],
+    exposure: 1.0,
+    env: 0.95,
+    bloom: [0.25, 0.45, 0.9],
+    terrain: { type: "urban", amp: 18, base: 0, c: URBAN_GROUND },
+    road: { base: "#3e4148", grain: 0.08, center: "#ffc928", edge: "#f2f2ee", style: "korea", lanes: [0.25, 0.75] },
+    rail: "sidewalk",
+    curb: [0x9fa3a6, 0xb9bcbe],
+    mountains: 0x5f7f68,
+    scenery: "urban",
+    urban: "bongcheon",
+  },
+  dsr: {
+    sky: [0x2f7fdc, 0xdcefff, 0xc7d5dc],
+    sun: { dir: [-0.3, 0.75, -0.45], color: 0xfff4e2, i: 3.4 },
+    hemi: [0xe8f3ff, 0x66705c, 0.85],
+    fog: [0xd3e3ee, 220, 950],
+    exposure: 1.0,
+    env: 1.0,
+    bloom: [0.25, 0.45, 0.9],
+    terrain: { type: "urban", amp: 4, base: 0, c: URBAN_GROUND },
+    road: { base: "#3d4047", grain: 0.07, center: "#ffc928", edge: "#f2f2ee", style: "korea", lanes: [0.25, 0.75] },
+    rail: "sidewalk",
+    curb: [0x9fa3a6, 0xb9bcbe],
+    mountains: 0x86a08e,
+    scenery: "urban",
+    urban: "dsr",
+  },
   village: {
     sky: [0x3d8be0, 0xd3ecff, 0x9fcf8f],
     sun: { dir: [-0.5, 0.72, -0.45], color: 0xfff0d2, i: 3.4 },
@@ -808,13 +874,23 @@ function threeVisual(host, T, addons, initialQuality) {
             c.globalAlpha = 1;
           }
         }
+        if (r.style === "highway") {
+          c.fillStyle = r.edge;
+          for (const x of r.lanes || []) for (let y = 0; y < h; y += 256) c.fillRect(x * w - 4, y, 8, 140);
+        }
         // edge lines
         c.fillStyle = r.edge;
         c.fillRect(0.025 * w, 0, 0.018 * w, h);
         c.fillRect(0.957 * w, 0, 0.018 * w, h);
         if (r.center) {
           c.fillStyle = r.center;
-          if (r.style === "city") {
+          if (r.style === "korea") {
+            // 중앙선 (double yellow) + white dashed lane lines
+            c.fillRect(0.489 * w, 0, 0.009 * w, h);
+            c.fillRect(0.503 * w, 0, 0.009 * w, h);
+            c.fillStyle = r.edge;
+            for (const x of r.lanes || []) for (let y = 0; y < h; y += 256) c.fillRect(x * w - 4, y, 8, 120);
+          } else if (r.style === "city") {
             c.fillRect(0.493 * w, 0, 0.006 * w, h);
             c.fillRect(0.503 * w, 0, 0.006 * w, h);
             c.fillStyle = r.edge;
@@ -1409,6 +1485,19 @@ function threeVisual(host, T, addons, initialQuality) {
         n2 = noise(x * 0.05 + 40, z * 0.05 - 17, 2);
       let far;
       if (tt.type === "flat") return { h: -0.05, p, n, d };
+      if (tt.type === "urban") {
+        // city ground sits at street level and rises/falls with the nearest road; gentle hills far away
+        far = p.y - 0.4 + (tt.amp ? (n - 0.35) * tt.amp * smoothstep(40, 260, d) : 0);
+        let h = d < W2 + 9 ? p.y - 0.4 : lerp(p.y - 0.4, far, smoothstep(W2 + 9, W2 + 60, d));
+        if (t.river) {
+          const r = t.river,
+            zc = r.c + r.amp * Math.sin(x * r.freq),
+            dz = Math.abs(z - zc);
+          const b = 1 - smoothstep(r.half - 22, r.half + 4, dz); // 1 = middle of the river
+          if (b > 0) h = lerp(h, theme.water.level - 6, b); // bridges keep the road above the water
+        }
+        return { h, p, n, d };
+      }
       if (tt.type === "island") {
         const land = 0.6 + n * tt.amp * smoothstep(20, 120, d) + n2 * 1.2;
         far = lerp(land, -9, smoothstep(70, 150, d + (n - 0.5) * 70));
@@ -1459,11 +1548,18 @@ function threeVisual(host, T, addons, initialQuality) {
           else tmp.lerp(C[2], smoothstep(wl + 3.5, wl + 2.2, h));
         }
         if (tt.type === "dunes") tmp.lerp(C[2], smoothstep(10, 24, h) * 0.6).lerp(C[3], clamp(Math.sin(h * 1.4) * 0.5 + 0.5, 0, 1) * smoothstep(0.25, 0.6, slope));
-        else if (tt.type !== "flat") tmp.lerp(C[2], smoothstep(0.28, 0.55, slope));
+        else if (tt.type !== "flat" && tt.type !== "urban") tmp.lerp(C[2], smoothstep(0.28, 0.55, slope));
         if (tt.type === "hills" && t.id === "ice") tmp.lerp(color(0x7d93ad), smoothstep(0.35, 0.6, slope));
         // shoulder band along the road
-        if (d < W2 + 5 && tt.type !== "flat") tmp.lerp(C[3], (1 - smoothstep(W2 + 1, W2 + 5, d)) * 0.7);
+        if (d < W2 + 5 && tt.type !== "flat" && tt.type !== "urban") tmp.lerp(C[3], (1 - smoothstep(W2 + 1, W2 + 5, d)) * 0.7);
         if (tt.type === "flat" && d < W2 + 7) tmp.set(0x3d4250);
+        if (tt.type === "urban") {
+          // sidewalk next to the road, then plazas / lawns
+          tmp.copy(C[0]).lerp(C[1], clamp(n * 1.4 - 0.2, 0, 1));
+          if (n > 0.52) tmp.lerp(C[2], 0.8);
+          if (d < W2 + 7.5) tmp.copy(C[3]);
+          if (t.river && h < theme.water.level + 1.5) tmp.set(0x8f8466); // river bank
+        }
         if (h < p.y - 6) tmp.multiplyScalar(0.75);
         const v = 0.92 + n2Shade(i) * 0.1;
         cols.set([tmp.r * v, tmp.g * v, tmp.b * v], i * 3);
@@ -1491,7 +1587,7 @@ function threeVisual(host, T, addons, initialQuality) {
           time: { value: 0 },
           deep: { value: color(w.deep) },
           shallow: { value: color(w.shallow) },
-          skyc: { value: color(theme.sky[1]) },
+          skyc: { value: color(w.sky ?? theme.sky[1]) },
           sunDir: { value: sunDir },
           sunColor: { value: color(theme.sun.color) },
           fogColor: { value: color(theme.fog[0]) },
@@ -1615,6 +1711,19 @@ function threeVisual(host, T, addons, initialQuality) {
           rails.push([rr.x, p.y + 0.55, rr.z, 0.7, 1.1, step + 0.02, a]);
           neon.push([rr.x, p.y + 1.14, rr.z, 0.16, 0.1, step + 0.02, a]);
           neonColors.push(color(side < 0 ? 0xff3df2 : 0x2fe6ff));
+        } else if (theme.rail === "sidewalk") {
+          // raised sidewalk slab + low pedestrian guard rail every other block
+          const sw = at(t, s, side * (W2 + 3.6));
+          rails.push([sw.x, p.y - 0.05, sw.z, 6.4, 0.34, step + 0.05, a]);
+          if (k % 14 < 9) {
+            const gr = at(t, s, side * (W2 + 0.75));
+            neon.push([gr.x, p.y + 0.72, gr.z, 0.07, 0.07, step + 0.05, a]);
+            if (k % 2 === 0) posts.push([gr.x, p.y + 0.42, gr.z, 0.08, 0.7, 0.08, a]);
+          }
+        } else if (theme.rail === "barrier") {
+          // concrete median-style barrier (jersey wall)
+          rails.push([rr.x, p.y + 0.45, rr.z, 0.62, 0.9, step + 0.05, a]);
+          rails.push([rr.x, p.y + 0.1, rr.z, 0.95, 0.2, step + 0.05, a]);
         } else if (theme.rail === "rope") {
           if (k % 2 === 0) posts.push([rr.x, p.y + 0.6, rr.z, 0.2, 1.3, 0.2, a]);
           rails.push([rr.x, p.y + 0.95, rr.z, 0.08, 0.08, step + 0.1, a]);
@@ -1634,6 +1743,12 @@ function threeVisual(host, T, addons, initialQuality) {
       instanced(box, std(0xb7bdc9, 0, 0.75), rails);
       const nm = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
       instanced(box, nm, neon, { shadow: false, colors: neonColors.map((c) => c.multiplyScalar(3)) });
+    } else if (theme.rail === "sidewalk") {
+      instanced(box, std(0xc4c3bd, 0, 0.92), rails, { shadow: false });
+      instanced(box, std(0xd8dde2, 0.6, 0.4), neon, { shadow: false });
+      instanced(box, std(0xd8dde2, 0.6, 0.4), posts, { shadow: false });
+    } else if (theme.rail === "barrier") {
+      instanced(box, std(0xb4b6b3, 0, 0.9), rails);
     } else if (theme.rail === "rope") {
       instanced(cyl, std(0x8b6a44, 0, 0.9), posts);
       instanced(box, std(0xd8c49a, 0, 0.9), rails, { shadow: false });
@@ -2503,6 +2618,456 @@ function threeVisual(host, T, addons, initialQuality) {
 
 // ================================================================= SCENERY
 const SCENERY = {
+  // ---------------------------------------------------------------- real-city maps (v0.13)
+  urban(c) {
+    const { T, t, rand, instanced, std, glow, color, mesh, scene, box, cyl, lowSphere, W2, cx, cz, at, mergeGeos, M4, canvasTex, disposables, theme, H, animators } = c;
+    const kind = theme.urban,
+      L = t.length;
+    const wrapS = (v) => (((v % L) + L) % L);
+    const crossS = (t.cross || []).map((f) => f * L);
+    const sd = (a, b) => Math.abs(wrapS(a - b + L / 2) - L / 2);
+    const nearCross = (s, m) => crossS.some((cs) => sd(s, cs) < m);
+    const river = t.river;
+    const riverZ = (x) => river.c + river.amp * Math.sin(x * river.freq);
+    const inRiver = (x, z, m = 0) => !!river && Math.abs(z - riverZ(x)) < river.half + m;
+    // ---- facade textures (daytime)
+    const tex = (w, h, draw) => canvasTex(w, h, draw, { repeat: true });
+    const roof = (g, col) => {
+      g.fillStyle = col;
+      g.fillRect(0, 0, 12, 12);
+    };
+    const glassTex = tex(256, 512, (g) => {
+      const gr = g.createLinearGradient(0, 0, 256, 512);
+      gr.addColorStop(0, "#9cc3e0");
+      gr.addColorStop(0.5, "#4f7896");
+      gr.addColorStop(1, "#7ea7c4");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 256, 512);
+      for (let y = 0; y < 512; y += 34) {
+        g.fillStyle = "rgba(20,30,40,.55)";
+        g.fillRect(0, y, 256, 4);
+      }
+      for (let x = 0; x < 256; x += 32) {
+        g.fillStyle = "rgba(220,235,245,.45)";
+        g.fillRect(x, 0, 3, 512);
+      }
+      for (let i = 0; i < 40; i++) {
+        g.fillStyle = `rgba(255,255,255,${0.05 + Math.random() * 0.12})`;
+        g.fillRect(Math.floor(Math.random() * 8) * 32 + 3, Math.floor(Math.random() * 15) * 34 + 4, 29, 30);
+      }
+      roof(g, "#5d656d");
+    });
+    const aptTex = tex(256, 512, (g) => {
+      g.fillStyle = "#ece8df";
+      g.fillRect(0, 0, 256, 512);
+      for (let y = 0; y < 512; y += 32) {
+        g.fillStyle = "#38536b";
+        for (let x = 6; x < 256; x += 42) g.fillRect(x, y + 9, 34, 15);
+        g.fillStyle = "#c9c3b6";
+        g.fillRect(0, y + 25, 256, 3);
+        g.fillStyle = "rgba(255,255,255,.7)";
+        for (let x = 6; x < 256; x += 42) g.fillRect(x + 16, y + 9, 2, 15);
+      }
+      roof(g, "#8e8a82");
+    });
+    const villaTex = tex(256, 256, (g) => {
+      g.fillStyle = "#9a5a44";
+      g.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 6) {
+        g.fillStyle = "rgba(60,30,20,.25)";
+        g.fillRect(0, y, 256, 1);
+      }
+      for (let y = 0; y < 256; y += 64)
+        for (let x = 14; x < 256; x += 64) {
+          g.fillStyle = "#e9e4da";
+          g.fillRect(x - 3, y + 16, 40, 30);
+          g.fillStyle = "#2f4458";
+          g.fillRect(x, y + 19, 34, 24);
+        }
+      roof(g, "#5b4a42");
+    });
+    const fabTex = tex(256, 256, (g) => {
+      g.fillStyle = "#e7ebee";
+      g.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 16) {
+        g.fillStyle = "rgba(120,130,140,.25)";
+        g.fillRect(0, y, 256, 1);
+      }
+      g.fillStyle = "#1f5fb0";
+      g.fillRect(0, 20, 256, 14);
+      roof(g, "#9aa2a8");
+    });
+    const shopTex = tex(512, 256, (g) => {
+      g.fillStyle = "#d9d3c7";
+      g.fillRect(0, 0, 512, 256);
+      const names = ["편의점", "카페", "약국", "분식", "치킨", "부동산", "안경", "베이커리", "꽃집", "세탁"];
+      const cols = ["#d9363e", "#2b6cb0", "#2f9e5b", "#f0a020", "#7b4bb8", "#1e8a8a"];
+      for (let row = 0; row < 2; row++)
+        for (let i = 0; i < 4; i++) {
+          const x = i * 128,
+            y = row * 128;
+          g.fillStyle = "#3b4c5c";
+          g.fillRect(x + 8, y + 52, 112, 66);
+          g.fillStyle = cols[(i + row * 3) % cols.length];
+          g.fillRect(x + 4, y + 14, 120, 32);
+          g.fillStyle = "#fff";
+          g.font = "800 22px 'Noto Sans KR', sans-serif";
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText(names[(i + row * 4) % names.length], x + 64, y + 31);
+        }
+      roof(g, "#7d776d");
+    });
+    disposables.push(glassTex, aptTex, villaTex, fabTex, shopTex);
+    const kinds = {
+      glass: { tex: glassTex, u: 30, v: 60, mat: () => std(0xffffff, 0.55, 0.18, { vertexColors: true, map: glassTex }) },
+      apt: { tex: aptTex, u: 24, v: 48, mat: () => std(0xffffff, 0, 0.8, { vertexColors: true, map: aptTex }) },
+      villa: { tex: villaTex, u: 16, v: 16, mat: () => std(0xffffff, 0, 0.9, { vertexColors: true, map: villaTex }) },
+      fab: { tex: fabTex, u: 40, v: 24, mat: () => std(0xffffff, 0.1, 0.6, { vertexColors: true, map: fabTex }) },
+      shop: { tex: shopTex, u: 32, v: 8, mat: () => std(0xffffff, 0, 0.85, { vertexColors: true, map: shopTex }) },
+    };
+    const lists = { glass: [], apt: [], villa: [], fab: [], shop: [] };
+    const foot = []; // occupied footprints [x, z, radius]
+    function free(x, z, rad) {
+      for (const f of foot) if (Math.hypot(f[0] - x, f[1] - z) < (f[2] + rad) * 0.82) return false;
+      return true;
+    }
+    function clearOfRoad(x, z, w, d, a, gapRoad) {
+      const ca = Math.cos(a),
+        sa = Math.sin(a);
+      for (const [u, v] of [[0, 0], [-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0, 0.5], [0, -0.5], [0.5, 0], [-0.5, 0]]) {
+        // local: u across (x), v along (z)
+        const lx = u * d,
+          lz = v * w;
+        const px = x + lx * ca + lz * sa,
+          pz = z - lx * sa + lz * ca;
+        if (H(px, pz).d < W2 + gapRoad) return false;
+        if (inRiver(px, pz, 12)) return false;
+      }
+      return true;
+    }
+    /** add a box building: d = depth (across), w = width (along road), a = facing angle */
+    function building(type, x, z, w, d, h, a, tint, extra = 0) {
+      const k = kinds[type];
+      const g = new T.BoxGeometry(d, h, w);
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        const face = Math.floor(i / 4);
+        if (face === 2 || face === 3) uv.setXY(i, 0.01, 0.99);
+        else uv.setXY(i, uv.getX(i) * ((face < 2 ? w : d) / k.u), uv.getY(i) * (h / k.v));
+      }
+      const gy = H(x, z).h - 1.2;
+      lists[type].push({ geo: g, matrix: M4(x, gy + h / 2, z, a), color: tint });
+      foot.push([x, z, Math.max(w, d) / 2 + extra]);
+      return gy;
+    }
+    // ---- buildings lining the streets
+    function alongRoad(spacing, pick) {
+      for (let s = 3; s < L; s += spacing * (0.75 + rand() * 0.5))
+        for (const side of [-1, 1]) {
+          if (nearCross(s, 24)) continue;
+          const b = pick(s, side);
+          if (!b) continue;
+          const off = side * (W2 + 8 + (b.set || 0) + b.d / 2);
+          const p = at(t, s, off);
+          const a = Math.atan2(p.tx, p.tz);
+          if (!clearOfRoad(p.x, p.z, b.w, b.d, a, 7.5) || !free(p.x, p.z, Math.max(b.w, b.d) / 2)) continue;
+          const gy = building(b.type, p.x, p.z, b.w, b.d, b.h, a, b.tint);
+          b.after?.(p, a, gy, side);
+        }
+    }
+    const tintOf = (base, spread = 0.12) => color(base).offsetHSL((rand() - 0.5) * 0.02, (rand() - 0.5) * spread, (rand() - 0.5) * spread);
+    // ---- background blocks (skyline) on a grid
+    function fill(step, minD, pick) {
+      for (let gx = -620; gx <= 620; gx += step)
+        for (let gz = -620; gz <= 620; gz += step) {
+          const x = cx + gx + (rand() - 0.5) * step * 0.35,
+            z = cz + gz + (rand() - 0.5) * step * 0.35;
+          const hi = H(x, z);
+          if (hi.d < W2 + minD || inRiver(x, z, 20)) continue;
+          const b = pick(x, z, hi);
+          if (!b || !free(x, z, Math.max(b.w, b.d) / 2)) continue;
+          if (!clearOfRoad(x, z, b.w, b.d, b.a ?? 0, minD * 0.6)) continue;
+          building(b.type, x, z, b.w, b.d, b.h, b.a ?? 0, b.tint);
+        }
+    }
+    // angle for a plane on the road side of something at lateral side `side`, facing the road
+    const faceRoad = (p, side) => Math.atan2(-side * p.tz, side * p.tx);
+    function label(text, x, y, z, a, w = 9, hgt = 3.2, bg = "rgba(0,0,0,0)", fg = "#3a3a3a") {
+      const tx = canvasTex(256, 96, (g) => {
+        g.fillStyle = bg;
+        g.fillRect(0, 0, 256, 96);
+        g.fillStyle = fg;
+        g.font = "800 58px 'Noto Sans KR', sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(text, 128, 50, 240);
+      });
+      const m = new T.MeshBasicMaterial({ map: tx, transparent: true, side: T.DoubleSide });
+      disposables.push(tx, m);
+      const pl = mesh(new T.PlaneGeometry(w, hgt), m, scene, x, y, z, 1, 1, 1, false);
+      pl.rotation.y = a;
+      disposables.push(pl.geometry);
+      return pl;
+    }
+
+    if (kind === "gangnam") {
+      alongRoad(24, (s, side) =>
+        rand() < 0.18
+          ? { type: "shop", w: 18 + rand() * 8, d: 14, h: 8 + rand() * 4, tint: tintOf(0xffffff, 0.05) }
+          : { type: "glass", w: 18 + rand() * 12, d: 18 + rand() * 10, h: 42 + rand() * 80, tint: tintOf([0xd8e4ee, 0xc9d6e0, 0xe6e9ea, 0xbfd0dc][Math.floor(rand() * 4)]) },
+      );
+      fill(40, 40, () => ({ type: rand() < 0.8 ? "glass" : "apt", w: 20 + rand() * 14, d: 20 + rand() * 12, h: 30 + rand() * 90, tint: tintOf(0xd2dde6) }));
+      // big outdoor screens near the 강남역 crossing
+      for (const [f, side] of [[0.02, 1], [0.97, -1], [0.25, 1]]) {
+        const s = f * L,
+          p = at(t, s, side * (W2 + 9)),
+          a = Math.atan2(p.tx, p.tz);
+        const scr = canvasTex(256, 256, (g) => {
+          for (let i = 0; i < 6; i++) {
+            const gr = g.createLinearGradient(0, i * 43, 256, i * 43 + 43);
+            gr.addColorStop(0, ["#ff3d6e", "#2fd0ff", "#ffd23d", "#7a5cff", "#3dff9a", "#ff8a2a"][i]);
+            gr.addColorStop(1, ["#7a1bff", "#2a6bff", "#ff6a00", "#ff3dd8", "#00b3a1", "#ffd000"][i]);
+            g.fillStyle = gr;
+            g.fillRect(0, i * 43, 256, 43);
+          }
+          g.fillStyle = "#fff";
+          g.font = "900 40px 'Barlow Condensed', Arial";
+          g.textAlign = "center";
+          g.fillText("KART RIDER", 128, 140);
+        });
+        scr.wrapS = scr.wrapT = T.RepeatWrapping;
+        const m = new T.MeshBasicMaterial({ map: scr, toneMapped: false });
+        m.color.setScalar(1.4);
+        disposables.push(scr, m);
+        const pl = mesh(new T.PlaneGeometry(14, 9), m, scene, p.x, H(p.x, p.z).h + 18, p.z, 1, 1, 1, false);
+        pl.rotation.y = faceRoad(p, side);
+        disposables.push(pl.geometry);
+        animators.push((dt) => (scr.offset.y = (scr.offset.y + dt * 0.12) % 1));
+      }
+    } else if (kind === "bongcheon") {
+      let dong = 101;
+      alongRoad(30, (s, side) => {
+        const busy = s < L * 0.32; // 남부순환로: shops and offices
+        if (busy) return rand() < 0.6 ? { type: "shop", w: 20 + rand() * 6, d: 14, h: 9 + rand() * 6, tint: tintOf(0xffffff, 0.05) } : { type: "glass", w: 18, d: 16, h: 20 + rand() * 25, tint: tintOf(0xdde5ea) };
+        if (rand() < 0.45) return { type: "villa", w: 13 + rand() * 4, d: 12, h: 11 + rand() * 4, set: 2, tint: tintOf(0xffffff, 0.08) };
+        return {
+          type: "apt",
+          w: 40 + rand() * 10,
+          d: 12,
+          h: 38 + rand() * 22,
+          set: 6,
+          tint: tintOf(0xfbf8f0, 0.04),
+          after: (p, a, gy, side) => {
+            // building number on the wall facing the road (lateral unit = (tz, -tx))
+            label(`${dong++}동`, p.x - side * 6.4 * p.tz, gy + 30, p.z + side * 6.4 * p.tx, faceRoad(p, side), 9, 3.2);
+          },
+        };
+      });
+      // apartment complex rows on the hill
+      fill(30, 34, (x, z, hi) => (rand() < 0.75 ? { type: "apt", w: 44, d: 12, h: 36 + rand() * 30, a: 0.15, tint: tintOf(0xf6f2e8, 0.04) } : { type: "villa", w: 14, d: 12, h: 12, tint: tintOf(0xffffff, 0.08) }));
+    } else if (kind === "gangbyeon") {
+      // land side: tall riverside apartments · river side: park
+      alongRoad(30, (s, side) => {
+        const p = at(t, s, side * (W2 + 40));
+        if (inRiver(p.x, p.z, 30)) return null;
+        return { type: "apt", w: 30 + rand() * 12, d: 14, h: 50 + rand() * 40, set: 22, tint: tintOf(0xf3efe6, 0.05) };
+      });
+      fill(44, 70, (x, z) => (inRiver(x, z, 75) ? null : { type: rand() < 0.65 ? "apt" : "glass", w: 30 + rand() * 12, d: 16 + rand() * 6, h: 40 + rand() * 70, a: 0.1, tint: tintOf(0xeae6de, 0.05) }));
+      // bridge decks and piers where the road crosses the river
+      const deck = [],
+        piers = [];
+      for (let s = 0; s < L; s += 4) {
+        const p = at(t, s);
+        if (!inRiver(p.x, p.z, 8)) continue;
+        const a = Math.atan2(p.tx, p.tz);
+        deck.push([p.x, p.y - 1.05, p.z, t.width + 1.4, 1.6, 4.3, a]);
+        if (Math.round(s) % 28 < 4)
+          for (const side of [-1, 1]) {
+            const q = at(t, s, side * W2 * 0.55);
+            const bottom = theme.water.level - 7,
+              top = p.y - 1.8;
+            piers.push([q.x, (top + bottom) / 2, q.z, 1.3, top - bottom, 1.3, 0]);
+          }
+      }
+      instanced(box, std(0xa9aca8, 0, 0.85), deck);
+      instanced(cyl, std(0xb3b5b0, 0, 0.85), piers);
+      // other Han River bridges in the distance
+      for (const bx of [cx - 330, cx + 330]) {
+        const zc = riverZ(bx),
+          len = river.half * 2 + 90;
+        mesh(box, std(0xb0b3b0, 0, 0.8), scene, bx, 5, zc, 16, 1.8, len);
+        for (let k = -2; k <= 2; k++) mesh(cyl, std(0xb0b3b0, 0, 0.8), scene, bx, -3, zc + (k * len) / 5, 1.6, 15, 1.6);
+      }
+      // riverside park trees on the river side
+      const trunks = [],
+        crowns = [],
+        cc = [];
+      for (let s = 0; s < L; s += 9)
+        for (const side of [-1, 1]) {
+          const q = at(t, s, side * (W2 + 10 + rand() * 14));
+          if (!inRiver(q.x, q.z, 40) || inRiver(q.x, q.z, -2) || H(q.x, q.z).d < W2 + 6) continue;
+          const y = H(q.x, q.z).h;
+          trunks.push([q.x, y + 1.4, q.z, 0.25, 2.8, 0.25, 0]);
+          crowns.push([q.x, y + 4, q.z, 2.4, 2.6, 2.4, rand() * 6]);
+          cc.push(color(0x4f8f3a).offsetHSL(0, 0, (rand() - 0.5) * 0.12));
+        }
+      instanced(cyl, std(0x6b4a32, 0, 0.9), trunks);
+      instanced(lowSphere, std(0xffffff, 0, 0.9, { flatShading: true }), crowns, { colors: cc });
+    } else if (kind === "dsr") {
+      // DSR tower: tall glass research tower
+      const [tx, tz] = t.tower;
+      const gy = building("glass", tx, tz, 52, 34, 150, 0.08, color(0xcfdde8), 10);
+      mesh(box, std(0x2b3440, 0.5, 0.35), scene, tx, gy + 154, tz, 30, 8, 46).rotation.y = 0.08;
+      // name on all four sides near the top
+      for (const [nx, nz, half] of [[Math.cos(0.08), -Math.sin(0.08), 17.3], [-Math.cos(0.08), Math.sin(0.08), 17.3], [Math.sin(0.08), Math.cos(0.08), 26.3], [-Math.sin(0.08), -Math.cos(0.08), 26.3]])
+        label("DSR", tx + nx * half, gy + 140, tz + nz * half, Math.atan2(nx, nz), 18, 6, "rgba(0,0,0,0)", "#e8f2ff");
+      // fabs and labs around the campus
+      alongRoad(52, (s, side) => (rand() < 0.55 ? { type: "fab", w: 70 + rand() * 50, d: 40 + rand() * 20, h: 18 + rand() * 10, set: 14, tint: tintOf(0xffffff, 0.03) } : { type: "glass", w: 30, d: 22, h: 24 + rand() * 20, set: 10, tint: tintOf(0xdbe6ee) }));
+      fill(70, 50, () => (rand() < 0.6 ? { type: "fab", w: 90 + rand() * 40, d: 50 + rand() * 20, h: 20 + rand() * 12, tint: tintOf(0xffffff, 0.03) } : null));
+      // parking lot lines
+      const lines = [];
+      for (const f of [0.15, 0.6]) {
+        const s = f * L;
+        for (let k = 0; k < 14; k++) {
+          const q = at(t, s + k * 3.2, -(W2 + 18));
+          const a = Math.atan2(q.tx, q.tz);
+          lines.push([q.x, H(q.x, q.z).h + 0.45, q.z, 6, 0.04, 0.18, a]);
+        }
+      }
+      instanced(box, std(0xffffff, 0, 0.6), lines, { shadow: false });
+      // gatehouse + barrier at the start
+      const g0 = at(t, 6, -(W2 + 4));
+      mesh(box, std(0xe8ecef, 0, 0.6), scene, g0.x, g0.y + 1.6, g0.z, 3.6, 3.2, 3.6);
+    }
+
+    // ---- street trees (sidewalks), except on the expressway
+    if (kind !== "gangbyeon") {
+      const trunks = [],
+        crowns = [],
+        cc = [];
+      for (let s = 0; s < L; s += 12)
+        for (const side of [-1, 1]) {
+          if (nearCross(s, 16)) continue;
+          const q = at(t, s, side * (W2 + 5.4));
+          if (H(q.x, q.z).d < W2 + 4) continue;
+          const y = at(t, s).y;
+          trunks.push([q.x, y + 1.6, q.z, 0.22, 3.2, 0.22, 0]);
+          crowns.push([q.x, y + 4.4, q.z, 1.9, 2.4, 1.9, rand() * 6]);
+          cc.push(color(kind === "dsr" ? 0x4c8a3c : 0x5d9a3e).offsetHSL(0, 0, (rand() - 0.5) * 0.12));
+        }
+      instanced(cyl, std(0x5b4231, 0, 0.9), trunks);
+      instanced(lowSphere, std(0xffffff, 0, 0.9, { flatShading: true }), crowns, { colors: cc });
+    }
+    // ---- merged buildings
+    for (const [type, list] of Object.entries(lists)) {
+      if (!list.length) continue;
+      const geo = mergeGeos(list);
+      list.forEach((l) => l.geo.dispose());
+      const m = kinds[type].mat();
+      const bm = new T.Mesh(geo, m);
+      bm.castShadow = true;
+      bm.receiveShadow = true;
+      scene.add(bm);
+      disposables.push(geo, m);
+    }
+    // ---- street lamps
+    const poles = [],
+      arms = [],
+      heads = [];
+    for (let s = 0; s < L; s += kind === "gangbyeon" ? 34 : 30)
+      for (const side of [-1, 1]) {
+        if (nearCross(s, 10)) continue;
+        const p = at(t, s, side * (W2 + 1.3)),
+          base = at(t, s),
+          a = Math.atan2(p.tx, p.tz);
+        poles.push([p.x, base.y + 4.5, p.z, 0.14, 9, 0.14, 0]);
+        const q = at(t, s, side * (W2 - 1.0));
+        arms.push([q.x, base.y + 8.9, q.z, 4.6, 0.12, 0.12, a]);
+        const h2 = at(t, s, side * (W2 - 3.1));
+        heads.push([h2.x, base.y + 8.75, h2.z, 0.5, 0.16, 1.1, a]);
+      }
+    instanced(cyl, std(0x8c949c, 0.6, 0.4), poles);
+    instanced(box, std(0x8c949c, 0.6, 0.4), arms, { shadow: false });
+    instanced(box, glow(0xfff6dc, 1.4), heads, { shadow: false });
+    // ---- crossing streets: side-street stubs, crosswalks, traffic lights
+    const zebra = [],
+      stubs = [],
+      tl = [],
+      tlArm = [],
+      tlBox = [],
+      tlLamp = [];
+    for (const cs of crossS) {
+      const p = at(t, cs),
+        a = Math.atan2(p.tx, p.tz);
+      for (const side of [-1, 1]) {
+        const q = at(t, cs, side * (W2 + 30));
+        if (H(q.x, q.z).d > W2 + 8) stubs.push([q.x, p.y - 0.06, q.z, 58, 0.1, 18, a]);
+      }
+      for (const ds of [-15, 15]) {
+        const s = cs + ds;
+        for (let lane = -W2 + 1.2; lane < W2 - 0.8; lane += 1.4) {
+          const z = at(t, s, lane);
+          zebra.push([z.x, z.y + 0.06, z.z, 0.65, 0.03, 3.2, Math.atan2(z.tx, z.tz)]);
+        }
+      }
+      // signal for each direction: pole on the right, arm over the road
+      for (const [ds, side] of [[-20, 1], [20, -1]]) {
+        const s = cs + ds,
+          q = at(t, s, side * (W2 + 1.6)),
+          base = at(t, s),
+          aa = Math.atan2(q.tx, q.tz);
+        tl.push([q.x, base.y + 4.3, q.z, 0.17, 8.6, 0.17, 0]);
+        const m = at(t, s, side * (W2 * 0.45));
+        tlArm.push([m.x, base.y + 8.5, m.z, W2 * 1.1, 0.18, 0.18, aa]);
+        const b = at(t, s, side * 2);
+        tlBox.push([b.x, base.y + 8.05, b.z, 2.2, 0.6, 0.45, aa]);
+        const g2 = at(t, s, side * 2 - side * 0.75);
+        tlLamp.push([g2.x, base.y + 8.05, g2.z, 0.36, 0.36, 0.52, aa]);
+      }
+    }
+    instanced(box, std(0x3b3f46, 0, 0.9), stubs, { shadow: false });
+    instanced(box, std(0xf2f2ee, 0, 0.6), zebra, { shadow: false });
+    instanced(cyl, std(0xa0a6ab, 0.5, 0.4), tl);
+    instanced(box, std(0xa0a6ab, 0.5, 0.4), tlArm, { shadow: false });
+    instanced(box, std(0x1a1d22, 0.2, 0.6), tlBox, { shadow: false });
+    instanced(box, glow(0x3dff7a, 2.2), tlLamp, { shadow: false });
+    // ---- overhead road signs (real street names)
+    for (const sg of t.signs || []) {
+      const s = sg.t * L,
+        p = at(t, s),
+        a = Math.atan2(p.tx, p.tz);
+      const bg = sg.green ? "#1f7a4a" : "#1d4fa6";
+      const tx = canvasTex(512, 200, (g) => {
+        g.fillStyle = bg;
+        g.fillRect(0, 0, 512, 200);
+        g.strokeStyle = "#fff";
+        g.lineWidth = 6;
+        g.strokeRect(8, 8, 496, 184);
+        g.fillStyle = "#fff";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.font = "800 72px 'Noto Sans KR', sans-serif";
+        g.fillText(sg.text, 256, 76, 470);
+        g.font = "700 40px 'Noto Sans KR', sans-serif";
+        g.fillText(sg.sub, 256, 152, 470);
+      });
+      const m = new T.MeshBasicMaterial({ map: tx, side: T.DoubleSide });
+      m.color.setScalar(0.92);
+      disposables.push(tx, m);
+      const bw = Math.min(16, t.width * 0.55);
+      const c0 = at(t, s, W2 * 0.35);
+      const pl = mesh(new T.PlaneGeometry(bw, bw * 0.39), m, scene, c0.x, p.y + 8.4, c0.z, 1, 1, 1, false);
+      pl.rotation.y = a + Math.PI; // faces the drivers coming towards it
+      disposables.push(pl.geometry);
+      for (const side of [-1, 1]) {
+        const q = at(t, s, side * (W2 + 1.4));
+        mesh(cyl, std(0x9aa1a7, 0.5, 0.4), scene, q.x, p.y + 4.6, q.z, 0.26, 9.2, 0.26);
+      }
+      mesh(box, std(0x9aa1a7, 0.5, 0.4), scene, p.x, p.y + 9.1, p.z, t.width + 3, 0.35, 0.35).rotation.y = a;
+    }
+  },
+
   village(c) {
     const { T, place, rand, instanced, std, color, mesh, scene, sphere, lowSphere, box, cyl, cone, animators, W2, H, cx, cz } = c;
     const trunks = [],
