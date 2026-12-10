@@ -3,7 +3,7 @@
 //  · my own kart, P2P (owner mode): simulated only here. The host follows my reported state and sends me the effects
 //    it decides (hits, shield, item boosts). No correction → no pulling back.
 //  · my own kart, LAN server mode: client-side prediction gently corrected toward the server's state.
-import { makeTrack, step, angleDiff, stateOf, applyFx } from "./core.mjs?v=0.13.0";
+import { makeTrack, step, angleDiff, stateOf, applyFx } from "./core.mjs?v=0.14.0";
 
 const RELAY = new Set(["jump", "land", "pad", "wall", "instant", "respawn", "reset", "fall", "escape", "bump"]);
 const GHOST_KEYS = ["id", "kart", "x", "z", "y", "heading", "yaw", "speed", "progress", "finish", "fall", "air", "s"];

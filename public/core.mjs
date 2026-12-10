@@ -1,4 +1,4 @@
-import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=0.13.0";
+import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=0.14.0";
 // TURBO KART — shared race rules (no Three.js / DOM). Runs in browser (solo) and on the server (online).
 // v0.2: 2x wider tracks, elevation, dash panels, jump ramps (+ gaps), KartRider-style item mode, start/instant boost.
 
@@ -414,6 +414,7 @@ export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], co
       wallCd: 0,
       kx: 0,
       kz: 0,
+      damage: 0, // 0..99 — walls and crashes; at 99 top speed is 100 km/h
     };
   });
   // item box rows (5 across), avoiding ramps / gaps / pads
@@ -495,10 +496,11 @@ function hit(g, r, type, src) {
   }
   hitEffect(r, type);
   emit(g, "hit", r, { kind: type, x: r.x, y: r.y, z: r.z, by: src?.id });
-  sendFx(g, r, { k: "hit", type }, ["inv", "boost", "magnet", "stun", "spin", "trap", "shrink", "ink"]);
+  sendFx(g, r, { k: "hit", type }, ["inv", "boost", "magnet", "stun", "spin", "trap", "shrink", "ink", "damage"]);
   return true;
 }
 function hitEffect(r, type) {
+  addDamage(r, 2); // items barely dent the car
   const recovery = kartPhysics(r.kart).recovery;
   r.inv = 0.9;
   r.boost = 0;
@@ -530,7 +532,7 @@ function hitEffect(r, type) {
 //   · receives its state ~30×/s and follows it smoothly (dead reckoning between packets),
 //   · keeps the world: item boxes, inventory, hazards, AI, laps, finish and ranking,
 //   · sends effects (hits, shield blocks, item self-effects) to the owner, who applies them.
-export const STATE_NUM = ["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed", "boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "charge", "instant", "fall", "inv"];
+export const STATE_NUM = ["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed", "boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "charge", "instant", "fall", "inv", "damage"];
 const KINEMATIC = new Set(["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed"]);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 /** compact state of an owned kart (sent by its owner) */
@@ -855,6 +857,13 @@ function laneOf(T, f) {
   return (f.lane || 0) * (T.width / 2);
 }
 
+// ---- damage: 0..99. Top speed falls linearly to 100 km/h at 99 (speed × 6.4 = km/h)
+export const DAMAGE_MAX = 99;
+const DAMAGED_TOP = 100 / 6.4; // 100 km/h in game units
+export const damageFactor = (d) => 1 - (clamp(d || 0, 0, DAMAGE_MAX) / DAMAGE_MAX) * (1 - DAMAGED_TOP / KART.max);
+function addDamage(r, v) {
+  if (v > 0) r.damage = Math.min(DAMAGE_MAX, (r.damage || 0) + v);
+}
 /** world velocity of a car (forward speed + knock-back slide) */
 function velocity(r) {
   return { x: Math.sin(r.heading) * r.speed + (r.kx || 0), z: Math.cos(r.heading) * r.speed + (r.kz || 0) };
@@ -1027,7 +1036,7 @@ export function step(g, dt) {
     const catchup = 1 + behindLead * 0.08;
     const shrinkK = r.shrink > 0 ? 0.62 : 1;
     const skill = r.ai ? r.skill : 1;
-    let max = (r.boost > 0 ? KART.boostMax : KART.max * catchup) * shrinkK * skill * spec.speed;
+    let max = (r.boost > 0 ? KART.boostMax : KART.max * catchup) * shrinkK * skill * spec.speed * damageFactor(r.damage);
     if (r.magnet > 0) max = Math.max(max, 47 * skill);
     const gas = locked ? 0 : i.gas,
       brake = r.stun > 0 ? 0.6 : locked ? 0 : i.brake;
@@ -1087,6 +1096,8 @@ export function step(g, dt) {
       const tang = Math.atan2(p.tx, p.tz) + (Math.abs(angleDiff(r.heading, Math.atan2(p.tx, p.tz))) > Math.PI / 2 ? Math.PI : 0);
       const impact = Math.abs(Math.sin(angleDiff(r.heading, tang)));
       if (r.wallCd === 0 && impact > 0.12) {
+        // a straight hit at full speed ≈ +19 damage, a light scrape ≈ +1; heavier cars are sturdier
+        addDamage(r, (impact ** 1.5 * Math.abs(r.speed) * 0.55) / Math.sqrt(spec.mass));
         r.speed *= 1 - clamp(impact * 0.7 / Math.sqrt(spec.mass), 0.05, 0.6);
         r.wallCd = 0.35;
         emit(g, "wall", r, { x: r.x, y: r.y, z: r.z, power: impact });
@@ -1185,6 +1196,10 @@ export function step(g, dt) {
       const vrel = (vr.x - vo.x) * c.nx + (vr.z - vo.z) * c.nz;
       if (vrel >= 0) continue;
       const j = (-(1 + 0.35) * vrel) / (1 / mr + 1 / mo);
+      // only hard crashes dent the car (closing speed over ~77 km/h); walls do most of the damage
+      const crash = Math.max(0, -vrel - 14) * 0.2;
+      if (!fixedR) addDamage(r, (crash * 2 * mo) / (mr + mo));
+      if (!fixedO) addDamage(o, (crash * 2 * mr) / (mr + mo));
       if (!fixedR) knock(r, (j / mr) * c.nx, (j / mr) * c.nz, o.x - r.x, o.z - r.z);
       if (!fixedO) knock(o, (-j / mo) * c.nx, (-j / mo) * c.nz, r.x - o.x, r.z - o.z);
       const power = -vrel;

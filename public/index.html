@@ -25,7 +25,7 @@
       #bootRetry[hidden] { display:none; }
       #boot:not([hidden]) ~ #brand { visibility:hidden; }
     </style>
-    <link rel="manifest" href="./manifest.webmanifest?v=0.13.0" />
+    <link rel="manifest" href="./manifest.webmanifest?v=0.14.0" />
     <meta name="theme-color" content="#101723" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -33,7 +33,7 @@
     <meta name="apple-mobile-web-app-title" content="KartRider" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" href="./icons/icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=0.13.0" />
+    <link rel="stylesheet" href="./style.css?v=0.14.0" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&amp;family=Noto+Sans+KR:wght@400;600;800&amp;display=swap" media="print" onload="this.media='all'" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -51,7 +51,7 @@
     </div>
     <div id="boot" role="status" aria-live="polite">KartRider <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
     <header id="brand">
-      <span class="logo-badge">KR</span><span class="logo">Kart<span>Rider</span></span><span class="tag">ARCADE RACING CLUB · V0.13</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
+      <span class="logo-badge">KR</span><span class="logo">Kart<span>Rider</span></span><span class="tag">ARCADE RACING CLUB · V0.14</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
@@ -172,18 +172,23 @@
           </div>
           <span id="status">READY</span>
           <div class="pad-gauge"><i id="padGauge"></i></div>
+          <div class="damage" id="damageBox"><span>손상</span><b><i id="dmgFill"></i></b><em id="dmgText">0</em></div>
         </div>
       </div>
       <div id="touch">
-        <!-- phone: always accelerating. Left key ◀ on the left, right key ▶ on the right.
-             Hold one to steer; while holding it, the other key becomes DRIFT. -->
+        <!-- phone: ◀ / ▶ steer more the longer they are held; slide the thumb a little on a key = DRIFT.
+             Accelerator / brake are toggles next to the speedometer. -->
+        <div id="pedals">
+          <button id="pedalBrake" class="pedal brake" aria-label="브레이크"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="9" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 12.5h8M8 15h8" stroke="currentColor" stroke-width="1.6"/></svg><small>BRAKE</small></button>
+          <button id="pedalGas" class="pedal gas on" aria-label="엑셀"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 7.5h3M10.5 10.5h3M10.5 13.5h3M10.5 16.5h3" stroke="currentColor" stroke-width="1.6"/></svg><small>ACCEL</small></button>
+        </div>
         <div class="pad pad-left">
           <button id="ibBtn" class="pad-small boost" data-key="ib" aria-label="순간부스터"><b>BOOST</b><small>순간</small></button>
-          <button id="keyL" class="pad-key" aria-label="왼쪽"><span class="arrow"></span><small>DRIFT</small></button>
+          <button id="keyL" class="pad-key" aria-label="왼쪽"><span class="nub"><svg class="arrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M30 10 16 24l14 14" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><small>DRIFT</small></button>
         </div>
         <div class="pad pad-right">
           <div class="pad-items"><button data-key="use" class="item pad-small">ITEM1</button><button data-key="use2" class="item pad-small">ITEM2</button></div>
-          <button id="keyR" class="pad-key" aria-label="오른쪽"><span class="arrow"></span><small>DRIFT</small></button>
+          <button id="keyR" class="pad-key" aria-label="오른쪽"><span class="nub"><svg class="arrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M30 10 16 24l14 14" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><small>DRIFT</small></button>
         </div>
       </div>
     </div>
@@ -240,7 +245,7 @@
         window.tkBootFailure = function (error) {
           if (!document.getElementById("boot")) return;
           console.error("KartRider startup:", error);
-          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.13)";
+          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.14)";
           retry.hidden = false;
           // One automatic retry, never an endless refresh loop. Do not erase offline assets automatically.
           if (navigator.onLine !== false && !params.has("tk-retry")) recover(false);
@@ -255,7 +260,7 @@
       })();
     </script>
     <script type="module">
-      import("./app.mjs?v=0.13.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
+      import("./app.mjs?v=0.14.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
     </script>
   </body>
 </html>

@@ -1,11 +1,11 @@
-import { stageOrientation, localDelta } from "./view-config.mjs?v=0.13.0";
-import { KartAudio } from "./audio.mjs?v=0.13.0";
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.13.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.13.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.13.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.13.0";
-import { NetSync } from "./netsync.mjs?v=0.13.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.13.0";
+import { stageOrientation, localDelta } from "./view-config.mjs?v=0.14.0";
+import { KartAudio } from "./audio.mjs?v=0.14.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.14.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.14.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.14.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.14.0";
+import { NetSync } from "./netsync.mjs?v=0.14.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.14.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -139,19 +139,23 @@ for (const b of document.querySelectorAll("#touch button[data-key]")) {
   b.addEventListener("pointercancel", up);
   b.addEventListener("lostpointercapture", up);
 }
-// ---- phone pad: ◀ key on the left, ▶ key on the right. The key pressed first steers;
-// pressing the other one while holding it = DRIFT (like holding a direction + Shift on PC).
+// ---- phone pad: ◀ key on the left, ▶ key on the right.
+// The longer a key is held, the harder the car turns (a quick tap = a small correction).
+// Sliding the thumb a little on the key (≈ 1.5 mm) = DRIFT; slide back = drift ends.
 const touchUI = matchMedia("(pointer: coarse)").matches;
-const pad = { order: [] }; // keys currently held, in press order: "L" / "R"
+const pad = { L: null, R: null }; // held key: { pid, t0, x0, y0, push }
+const PUSH_ON = 16,
+  PUSH_OFF = 9; // px
 function padRefresh() {
-  const first = pad.order[0];
   for (const [side, el] of [["L", $("keyL")], ["R", $("keyR")]]) {
-    el.classList.toggle("active", pad.order.includes(side));
-    el.classList.toggle("drift-mode", !!first && first !== side); // shows "DRIFT" on the other key
+    const k = pad[side];
+    el.classList.toggle("active", !!k);
+    el.classList.toggle("drift-mode", !!k?.push);
+    if (!k) el.querySelector(".nub").style.transform = "";
   }
 }
 function resetPad() {
-  pad.order = [];
+  pad.L = pad.R = null;
   padRefresh();
 }
 for (const [side, id] of [["L", "keyL"], ["R", "keyR"]]) {
@@ -159,24 +163,63 @@ for (const [side, id] of [["L", "keyL"], ["R", "keyR"]]) {
   el.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
-    if (!pad.order.includes(side)) pad.order.push(side);
+    pad[side] = { pid: e.pointerId, t0: performance.now(), x0: e.clientX, y0: e.clientY, push: false };
     padRefresh();
   });
-  const up = () => {
-    pad.order = pad.order.filter((k) => k !== side);
+  el.addEventListener("pointermove", (e) => {
+    const k = pad[side];
+    if (!k || k.pid !== e.pointerId) return;
+    const turn = Number(getComputedStyle(document.body).getPropertyValue("--stage-turn")) || 0;
+    const { x: dx, y: dy } = localDelta(e.clientX - k.x0, e.clientY - k.y0, turn);
+    const d = Math.hypot(dx, dy);
+    const was = k.push;
+    k.push = d > PUSH_ON ? true : d < PUSH_OFF ? false : k.push;
+    // the arrow follows the thumb a little, so the slide is visible
+    const m = Math.min(1, d / 22) * 12;
+    el.querySelector(".nub").style.transform = d > 0.5 ? `translate(${(dx / d) * m}px, ${(dy / d) * m}px)` : "";
+    if (was !== k.push) padRefresh();
+  });
+  const up = (e) => {
+    if (pad[side] && e.pointerId !== undefined && pad[side].pid !== e.pointerId) return;
+    pad[side] = null;
     padRefresh();
   };
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, up);
 }
+// ---- accelerator / brake (phone): tap once to switch. Brake = keep braking until stopped; accel = keep accelerating.
+let pedal = "gas";
+function setPedal(p) {
+  pedal = p;
+  $("pedalGas").classList.toggle("on", p === "gas");
+  $("pedalBrake").classList.toggle("on", p === "brake");
+}
+for (const [id, p] of [["pedalGas", "gas"], ["pedalBrake", "brake"]])
+  $(id).addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    setPedal(p);
+  });
 function readInput() {
   const held = (k) => touch.has(k) || [...keys].some((c) => keyMap[c] === k);
-  // phone: always accelerating — switched on just before GO so the start booster fires by itself
+  let steer = Number(held("left")) - Number(held("right")),
+    drift = held("drift");
+  if (touchUI) {
+    const now = performance.now();
+    for (const [side, sign] of [["L", 1], ["R", -1]]) {
+      const k = pad[side];
+      if (!k) continue;
+      // tap → 22 % steering, full lock after ~0.4 s; a drift push turns fully right away
+      const amt = k.push ? 1 : Math.min(1, 0.22 + (((now - k.t0) / 1000) / 0.4) * 0.78);
+      steer += sign * amt;
+      drift = drift || k.push;
+    }
+  }
+  // phone: accelerator is on by default (switched on just before GO so the start booster fires by itself)
   const auto = touchUI && game && game.time > -0.28;
-  const first = pad.order[0];
-  input.gas = held("gas") || auto ? 1 : 0;
-  input.brake = held("brake") ? 1 : 0;
-  input.steer = clamp(Number(held("left")) - Number(held("right")) + (first === "L" ? 1 : first === "R" ? -1 : 0), -1, 1);
-  input.drift = held("drift") || pad.order.length > 1;
+  const me = touchUI && pedal === "brake" ? game?.racers.find((r) => r.id === myId) : null;
+  input.gas = held("gas") || (auto && pedal === "gas") ? 1 : 0;
+  input.brake = held("brake") ? 1 : me && me.speed > 0.6 ? 0.55 : 0; // gentle, until the car has stopped
+  input.steer = clamp(steer, -1, 1);
+  input.drift = drift;
   return input;
 }
 
@@ -208,7 +251,7 @@ window.addEventListener('pagehide',()=>audio.setHidden(true));
 window.addEventListener('pageshow',()=>audio.setHidden(document.hidden));
 updateAudioUI();
 
-let screenMode = 'portrait'; // Preferred RACE mode only; every launch starts portrait.
+let screenMode = 'landscape'; // Preferred RACE mode; races start in landscape (menu stays portrait).
 function clearDrivingControls() {
   keys.clear(); touch.clear();
   resetPad();
@@ -344,6 +387,7 @@ function begin(s, id, kind, source) {
   seq = s.events?.length ? s.events.at(-1).id : 0;
   toastUntil = bannerUntil = 0;
   input.use = input.use2 = input.swap = input.reset = input.ib = 0;
+  setPedal("gas");
   acc = 0;
   lastCount = lastAudioCount = "";
   setMap(s.map, source);
@@ -765,6 +809,10 @@ function hud(s) {
   $("charge").style.width = `${r.charge * 100}%`;
   $("charge").classList.toggle("full", r.charge >= 0.99);
   $("padGauge").style.width = `${r.charge * 100}%`;
+  const dmg = Math.round(r.damage || 0);
+  $("dmgFill").style.width = `${(dmg / 99) * 100}%`;
+  $("dmgText").textContent = dmg;
+  $("damageBox").className = "damage" + (dmg >= 70 ? " bad" : dmg >= 35 ? " warn" : "");
   // BOOST button lights up during the 순간부스터 timing window right after a drift
   ibBtn.classList.toggle("ready", (r.ibWindow || 0) > 0);
   $("status").textContent =

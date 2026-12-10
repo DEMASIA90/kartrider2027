@@ -1805,3 +1805,42 @@ body.fx-boost.fx-instant #speedblur { opacity:.7; }
   .pad-gauge { display:block; width:86px; height:6px; margin-top:3px; border-radius:4px; background:#0c1a2cc0; border:1px solid #ffffff55; overflow:hidden; }
   .pad-gauge i { display:block; height:100%; width:0; background:linear-gradient(90deg,#3eeaff,#dfff4e); }
 }
+
+/* ================================================================ v0.14 */
+/* direction keys: glassy rounded pads, the arrow follows the thumb (slide = drift) */
+#touch .pad-key {
+  border-radius:50%; border:1.5px solid #ffffff55;
+  background:radial-gradient(circle at 50% 30%, #ffffff30, #ffffff08 45%, #0b1626b0 70%), #0d1a2c99;
+  box-shadow:inset 0 2px 8px #ffffff22, inset 0 -6px 14px #00000055, 0 8px 22px #0007;
+  -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);
+}
+#touch .pad-key .nub { display:grid; place-items:center; width:52%; height:52%; transition:transform .06s linear; }
+#touch .pad-key svg.arrow { width:100%; height:100%; border:0; transform:none; color:#fff; filter:drop-shadow(0 2px 3px #0008); }
+#keyR svg.arrow { transform:scaleX(-1) !important; }
+#touch .pad-key.active { border-color:#edff50; background:radial-gradient(circle at 50% 30%, #edff5040, #ffffff10 45%, #102a44d0 70%), #12304edd; }
+#touch .pad-key.active svg.arrow { color:#edff50; }
+#touch .pad-key.drift-mode { border-color:#6ff2ff; box-shadow:0 0 0 4px #6ff2ff55, 0 0 22px #6ff2ff88, inset 0 -6px 14px #00000055; }
+#touch .pad-key.drift-mode svg.arrow { color:#6ff2ff; opacity:1; }
+#touch .pad-key.drift-mode .nub { opacity:1; }
+#touch .pad-key small { bottom:10px; }
+/* accelerator / brake toggles next to the speedometer */
+#pedals { position:absolute; left:calc(50% + 46px); bottom:calc(18px + env(safe-area-inset-bottom)); display:flex; gap:6px; pointer-events:auto; }
+body[data-orientation="portrait"] #pedals { flex-direction:column-reverse; left:calc(50% + 43px); gap:5px; }
+#pedals .pedal {
+  width:44px; height:44px; border-radius:12px; display:grid; place-content:center; justify-items:center; gap:1px;
+  background:#0d1a2cc8; border:1.5px solid #ffffff55; color:#c9d5e2; touch-action:none; padding:0;
+}
+body[data-orientation="portrait"] #pedals .pedal { width:40px; height:40px; }
+#pedals .pedal svg { width:20px; height:20px; }
+#pedals .pedal small { font:800 8px "Barlow Condensed", Arial; letter-spacing:.6px; }
+#pedals .pedal.gas.on { background:#1f6f3ce8; border-color:#7dff9a; color:#e9ffe9; box-shadow:0 0 12px #7dff9a66; }
+#pedals .pedal.brake.on { background:#7a1f28e8; border-color:#ff7a6b; color:#ffe9e6; box-shadow:0 0 12px #ff7a6b66; }
+#pedals .pedal:active { transform:scale(.94); }
+/* damage meter under the speedometer */
+.damage { display:flex; align-items:center; gap:4px; margin-top:3px; font:800 10px "Barlow Condensed", "Noto Sans KR", Arial; color:#c9d5e2; }
+.damage b { display:block; width:56px; height:5px; border-radius:3px; background:#0c1a2cc0; border:1px solid #ffffff44; overflow:hidden; }
+.damage b i { display:block; height:100%; width:0; background:#ffd35a; transition:width .2s; }
+.damage em { font-style:normal; min-width:16px; text-align:right; font-variant-numeric:tabular-nums; }
+.damage.warn b i { background:#ff9a3d; }
+.damage.bad b i { background:#ff4d4d; }
+.damage.bad { color:#ff8f85; }

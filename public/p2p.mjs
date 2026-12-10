@@ -1,4 +1,4 @@
-import { safeKart } from "./karts.mjs?v=0.13.0";
+import { safeKart } from "./karts.mjs?v=0.14.0";
 // TURBO KART — serverless online play.
 // The host's browser runs the race (same code as solo) and talks to every guest over WebRTC DataChannels.
 // Firebase Realtime Database is only used as a tiny "signaling" mailbox (room code, offer/answer),
@@ -102,7 +102,7 @@ const send = (ch, msg) => {
 };
 
 // ------------------------------------------------------------ compact snapshot (≈1 KB)
-const NUM = ["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed", "boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "charge", "instant", "fall"];
+const NUM = ["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed", "boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "charge", "instant", "fall", "damage"];
 const r2 = (v) => Math.round(v * 100) / 100;
 const roundAll = (_, v) => (typeof v === "number" ? r2(v) : v);
 export function encodeSnap(s) {

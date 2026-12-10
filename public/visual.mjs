@@ -1,7 +1,7 @@
-import { chaseCamera } from "./view-config.mjs?v=0.13.0";
-import { getKart, kartPhysics } from "./karts.mjs?v=0.13.0";
+import { chaseCamera } from "./view-config.mjs?v=0.14.0";
+import { getKart, kartPhysics } from "./karts.mjs?v=0.14.0";
 // TURBO KART — rendering. Three.js scene (terrain, sky, PBR karts, particles, bloom) with a 2D canvas fallback.
-import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.13.0";
+import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.14.0";
 
 export const hex = (n) => "#" + n.toString(16).padStart(6, "0");
 // Safari / older Android WebViews may not implement CanvasRenderingContext2D.roundRect.
@@ -1069,6 +1069,45 @@ function threeVisual(host, T, addons, initialQuality) {
   const trimMat = std(0x0e1116, 0.2, 0.7);
   const seatMat = std(0x3a2a22, 0.05, 0.8);
 
+  // crash damage: push the body shell in around a few random spots (each car gets its own copy of the shape)
+  function dentCar(o, level) {
+    const m = o.shell;
+    if (!o.ownGeo) {
+      m.geometry = m.geometry.clone();
+      disposables.push(m.geometry);
+      o.ownGeo = true;
+    }
+    const pos = m.geometry.attributes.position,
+      n = pos.count;
+    for (let k = 0; k < 2; k++) {
+      // dents happen on the outside: front corners and sides most often
+      const i0 = Math.floor(Math.random() * n);
+      const cx0 = pos.getX(i0),
+        cy0 = pos.getY(i0),
+        cz0 = pos.getZ(i0);
+      const R = 0.55 + Math.random() * 0.35,
+        depth = 0.1 + level * 0.025;
+      for (let i = 0; i < n; i++) {
+        const x = pos.getX(i),
+          y = pos.getY(i),
+          z = pos.getZ(i);
+        const d = Math.hypot(x - cx0, y - cy0, z - cz0);
+        if (d > R) continue;
+        const f = (1 - d / R) ** 2 * depth;
+        // inwards: towards the car's centre line at the same length position
+        const ix = -x,
+          iy = (o.height * 0.45 - y) * 0.5,
+          il = Math.hypot(ix, iy) || 1;
+        pos.setXYZ(i, x + (ix / il) * f, y + (iy / il) * f, z + (Math.random() - 0.5) * f * 0.3);
+      }
+    }
+    pos.needsUpdate = true;
+    m.geometry.computeVertexNormals();
+    // paint loses its shine as the car gets battered
+    o.paint.roughness = Math.min(0.75, 0.26 + level * 0.09);
+    o.paint.clearcoat = Math.max(0.15, 1 - level * 0.18);
+    o.paint.color.multiplyScalar(0.94);
+  }
   function makeCar(r) {
     const g = new T.Group();
     scene.add(g);
@@ -1090,7 +1129,7 @@ function threeVisual(host, T, addons, initialQuality) {
       front = c.top.at(-1)[0],
       hw = c.W / 2;
     // body shell, glass, roof
-    mesh(G.body, paint, body);
+    const shell = mesh(G.body, paint, body);
     if (G.glass) mesh(G.glass, glassMat, body);
     if (G.roof) mesh(G.roof, paint, body);
     // underbody + bumpers
@@ -1232,7 +1271,7 @@ function threeVisual(host, T, addons, initialQuality) {
     disposables.push(paint, white, tail, shield.material, trap.material, label.material, ...flames.map((f) => f.material));
     return {
       g, root, body, wheels, flames, shield, trap, blob, label, tail, name: r.name,
-      rearZ: rear, labelY: height + 1.25, bub,
+      rearZ: rear, labelY: height + 1.25, bub, shell, paint, frontZ: front, height, dent: 0, smokeT: 0,
       vy: 0, bounce: 0, bounceV: 0, pitch: 0, roll: 0, prevYaw: r.yaw, steerVis: 0, flame: 0, lastSkid: [null, null],
       spinAngle: 0, flip: 0, hitKind: "", sparkT: 0, splashed: false, y: r.y, lastY: r.y, ib: 0,
     };
@@ -2331,7 +2370,28 @@ function threeVisual(host, T, addons, initialQuality) {
         o.flip *= 0.8;
         o.spinAngle = 0;
       }
-      o.root.rotation.set(o.pitch + o.flip, o.spinAngle, o.roll, "YXZ");
+      // damage: dents every 20 points, smoke from the bonnet above 25, slight lean when badly damaged
+      const dmg = r.damage || 0;
+      const level = Math.floor(dmg / 20);
+      while (o.dent < level) dentCar(o, ++o.dent);
+      const lean = dmg > 60 ? ((dmg - 60) / 39) * 0.045 : 0;
+      o.root.rotation.set(o.pitch + o.flip, o.spinAngle, o.roll + lean, "YXZ");
+      if (dmg > 25 && o.g.visible) {
+        o.smokeT += dt * (3 + ((dmg - 25) / 74) * 13);
+        while (o.smokeT > 1) {
+          o.smokeT -= 1;
+          const yaw = o.g.rotation.y,
+            fz = o.frontZ - 0.7;
+          const sx = o.g.position.x + Math.sin(yaw) * fz,
+            sz = o.g.position.z + Math.cos(yaw) * fz;
+          const dark = dmg > 70;
+          const k = (dmg - 25) / 74,
+            carry = 0.3,
+            own = r.id === id ? 0.6 : 1; // the plume keeps some of the car's speed, so it streams back over the roof
+          smoke.add(sx + (Math.random() - 0.5) * 0.7, o.g.position.y + o.height * 0.85, sz + (Math.random() - 0.5) * 0.7, Math.sin(yaw) * r.speed * carry + (Math.random() - 0.5) * 0.8, 1.8 + Math.random() * 1.2, Math.cos(yaw) * r.speed * carry + (Math.random() - 0.5) * 0.8, tmpC.set(dark ? 0x26262a : 0xa4a4a8), 0.9 + Math.random() * 0.6, 0.7 + k * 0.4, (dark ? 2.9 : 2.3) + k * 0.6, ((dark ? 0.62 : 0.42) + k * 0.08) * own, -0.5, 1.6);
+          if (dmg > 88 && Math.random() < 0.25) sparks(sx, o.g.position.y + o.height * 0.6, sz, 0xffb347, 3, 4);
+        }
+      }
       // never let another kart sit inside the camera
       o.g.visible = menu || r.id === id || o.g.position.distanceTo(camera.position) > 3.6;
       const sc = r.shrink > 0 ? 0.55 : 1;
