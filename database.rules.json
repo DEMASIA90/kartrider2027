@@ -16,13 +16,57 @@
         },
         "signal": {
           "$gid": {
-            "offer": { ".validate": "newData.child('sdp').isString() && newData.child('sdp').val().length < 20000" },
-            "answer": { ".validate": "newData.child('sdp').isString() && newData.child('sdp').val().length < 20000" },
-            "reject": { ".validate": "newData.isString() && newData.val().length < 20" },
-            "$other": { ".validate": false }
+            "offer": {
+              ".validate": "newData.child('sdp').isString() && newData.child('sdp').val().length < 20000"
+            },
+            "answer": {
+              ".validate": "newData.child('sdp').isString() && newData.child('sdp').val().length < 20000"
+            },
+            "reject": {
+              ".validate": "newData.isString() && newData.val().length < 20"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         },
-        "$other": { ".validate": false }
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "users": {
+      ".read": true,
+      ".indexOn": [
+        "points"
+      ],
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['name', 'points', 'games', 'w1', 'w2', 'w3', 'updated']) && (!data.exists() || newData.child('points').val() <= data.child('points').val() || now - data.child('updated').val() > 20000)",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16"
+        },
+        "points": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() === 0) || (data.exists() && newData.val() <= data.val() + 3))"
+        },
+        "games": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() === 0) || (data.exists() && newData.val() <= data.val() + 1))"
+        },
+        "w1": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() === 0) || (data.exists() && newData.val() <= data.val() + 1))"
+        },
+        "w2": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() === 0) || (data.exists() && newData.val() <= data.val() + 1))"
+        },
+        "w3": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() === 0) || (data.exists() && newData.val() <= data.val() + 1))"
+        },
+        "updated": {
+          ".validate": "newData.isNumber() && newData.val() <= now"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     }
   }

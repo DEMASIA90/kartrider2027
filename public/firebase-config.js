@@ -7,6 +7,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 export const FIREBASE = {
   databaseURL: "https://sadantcart-default-rtdb.asia-southeast1.firebasedatabase.app",
+  // Google 로그인(선택)용. 웹 API 키는 비밀번호가 아니라 공개용 식별자예요 (https://kart-rider.web.app/__/firebase/init.json 과 같은 값).
+  // 비워 두면 로그인 버튼이 숨겨지고 게임은 그대로 됩니다.
+  apiKey: "AIzaSyDETJW3NV0UaMElUnC-qFDYf-A3aQaEB5U",
+  authDomain: "sadantcart.firebaseapp.com",
+  projectId: "sadantcart",
 };
 
 // P2P 연결용 STUN 서버(무료). 회사/학교망처럼 P2P가 막힌 곳까지 지원하려면 TURN 서버를 추가하세요.

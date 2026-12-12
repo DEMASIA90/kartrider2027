@@ -1,4 +1,4 @@
-import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=0.14.0";
+import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=0.15.0";
 // TURBO KART — shared race rules (no Three.js / DOM). Runs in browser (solo) and on the server (online).
 // v0.2: 2x wider tracks, elevation, dash panels, jump ramps (+ gaps), KartRider-style item mode, start/instant boost.
 

@@ -1,7 +1,7 @@
-import { chaseCamera } from "./view-config.mjs?v=0.14.0";
-import { getKart, kartPhysics } from "./karts.mjs?v=0.14.0";
+import { chaseCamera } from "./view-config.mjs?v=0.15.0";
+import { getKart, kartPhysics } from "./karts.mjs?v=0.15.0";
 // TURBO KART — rendering. Three.js scene (terrain, sky, PBR karts, particles, bloom) with a 2D canvas fallback.
-import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.14.0";
+import { at, project, angleDiff, clamp, ground, inRange, wrap, ITEMS } from "./core.mjs?v=0.15.0";
 
 export const hex = (n) => "#" + n.toString(16).padStart(6, "0");
 // Safari / older Android WebViews may not implement CanvasRenderingContext2D.roundRect.

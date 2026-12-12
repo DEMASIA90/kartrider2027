@@ -25,7 +25,7 @@
       #bootRetry[hidden] { display:none; }
       #boot:not([hidden]) ~ #brand { visibility:hidden; }
     </style>
-    <link rel="manifest" href="./manifest.webmanifest?v=0.14.0" />
+    <link rel="manifest" href="./manifest.webmanifest?v=0.15.0" />
     <meta name="theme-color" content="#101723" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -33,7 +33,7 @@
     <meta name="apple-mobile-web-app-title" content="KartRider" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" href="./icons/icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=0.14.0" />
+    <link rel="stylesheet" href="./style.css?v=0.15.0" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&amp;family=Noto+Sans+KR:wght@400;600;800&amp;display=swap" media="print" onload="this.media='all'" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -51,7 +51,7 @@
     </div>
     <div id="boot" role="status" aria-live="polite">KartRider <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
     <header id="brand">
-      <span class="logo-badge">KR</span><span class="logo">Kart<span>Rider</span></span><span class="tag">ARCADE RACING CLUB · V0.14</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
+      <span class="logo-badge">KR</span><span class="logo">Kart<span>Rider</span></span><span class="tag">ARCADE RACING CLUB · V0.15</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
@@ -59,6 +59,12 @@
         <h1>READY <br />TO <em>RACE.</em></h1>
         <p>코너는 드리프트로, 역전은 아이템으로.<br />8인 아케이드 카트 레이싱 · 아이템전</p>
         <div class="mm-fields">
+        <div id="account" class="account-row hidden">
+          <span id="accBadge" class="acc-badge" aria-hidden="true">G</span>
+          <span class="acc-text"><b id="accName">점수 기록하기</b><small id="accSub">2인 이상 · 1~3등 3·2·1점</small></span>
+          <button id="accLogin" type="button" class="acc-btn">Google 로그인</button>
+          <button id="accRank" type="button" class="acc-btn ghost">랭킹</button>
+        </div>
         <div class="field-row">
           <label>레이서 이름<input id="name" maxlength="16" value="RACER" /></label
           ><label
@@ -196,6 +202,7 @@
       <div class="eyebrow">RACE COMPLETE / OFFICIAL RESULTS</div>
       <h2 id="resultTitle">FINISH!</h2>
       <div id="resultList"></div>
+      <p id="resultPoints" class="result-points hidden" aria-live="polite"></p>
       <p id="resultNote" class="hint hidden"></p>
       <button id="rematch" class="primary hidden">한 판 더 ▶</button>
       <button id="retry" class="secondary">메뉴로 돌아가기</button>
@@ -206,6 +213,14 @@
         <div class="garage-selected"><canvas id="garagePreview" width="320" height="180"></canvas><div><small id="garageType"></small><h2 id="garageName"></h2><p id="garageDesc"></p><div id="garageStats"></div></div></div>
         <div id="kartGrid"></div>
         <button id="kartApply" class="primary">이 차 선택 <span>✓</span></button>
+      </div>
+    </div>
+    <div id="rankPicker" class="hidden" role="dialog" aria-modal="true" aria-label="랭킹">
+      <div class="picker-box rank-box">
+        <div class="picker-head"><div><small class="eyebrow">LEADERBOARD</small><b>랭킹</b></div><button id="rankClose" aria-label="닫기">✕</button></div>
+        <p class="rank-rule">2명 이상 플레이한 판에서 3등 안에 들면 <b>1등 3점 · 2등 2점 · 3등 1점</b> (AI는 인원에 안 들어가요)</p>
+        <div id="rankList"></div>
+        <p class="rank-foot">Google 이름·이메일은 저장하지 않아요. 랭킹에는 레이서 이름만 보여요.</p>
       </div>
     </div>
     <div id="mapPicker" class="hidden">
@@ -245,7 +260,7 @@
         window.tkBootFailure = function (error) {
           if (!document.getElementById("boot")) return;
           console.error("KartRider startup:", error);
-          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.14)";
+          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.15)";
           retry.hidden = false;
           // One automatic retry, never an endless refresh loop. Do not erase offline assets automatically.
           if (navigator.onLine !== false && !params.has("tk-retry")) recover(false);
@@ -260,7 +275,7 @@
       })();
     </script>
     <script type="module">
-      import("./app.mjs?v=0.14.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
+      import("./app.mjs?v=0.15.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
     </script>
   </body>
 </html>

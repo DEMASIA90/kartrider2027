@@ -1,11 +1,12 @@
-import { stageOrientation, localDelta } from "./view-config.mjs?v=0.14.0";
-import { KartAudio } from "./audio.mjs?v=0.14.0";
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.14.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.14.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.14.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.14.0";
-import { NetSync } from "./netsync.mjs?v=0.14.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.14.0";
+import { stageOrientation, localDelta } from "./view-config.mjs?v=0.15.0";
+import { KartAudio } from "./audio.mjs?v=0.15.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.15.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.15.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.15.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.15.0";
+import { NetSync } from "./netsync.mjs?v=0.15.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.15.0";
+import { createAccount, POINTS, MIN_PLAYERS } from "./account.mjs?v=0.15.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -380,8 +381,10 @@ function view(next) {
   if (next === "race") document.activeElement?.blur?.();
   if (next !== "race") document.body.className = document.body.className.replace(/\bfx-\S+/g, "").trim();
 }
+let raceHumans = 1; // people (not AI) on the grid when the race started — decides whether points count
 function begin(s, id, kind, source) {
   myId = id;
+  raceHumans = s.racers.filter((r) => !r.ai).length;
   sync = null;
   game = s;
   seq = s.events?.length ? s.events.at(-1).id : 0;
@@ -703,6 +706,7 @@ const confirmOpen = () => !$("confirm").classList.contains("hidden");
 async function goBack() {
   if (!$("kartPicker").classList.contains("hidden")) return show("kartPicker", false);
   if (!$("mapPicker").classList.contains("hidden")) return show("mapPicker", false);
+  if (!$("rankPicker").classList.contains("hidden")) return show("rankPicker", false);
   if (confirmOpen()) {
     $("confirmNo").click();
     return;
@@ -1002,6 +1006,7 @@ function results(s) {
   show("resultNote", host || guest);
   if (s.winner === myId) sound("victory");
   const r = s.racers.find((r) => r.id === myId);
+  resultPoints(r);
   $("resultTitle").textContent = s.winner === myId ? "VICTORY!" : r?.finish !== null ? `${r?.rank}위 FINISH` : "TIME OUT";
   $("resultList").replaceChildren();
   for (const p of [...s.racers].sort((a, b) => a.rank - b.rank)) {
@@ -1018,6 +1023,97 @@ function results(s) {
     row.append(rank, dot, name, tm);
     $("resultList").append(row);
   }
+}
+
+// ------------------------------------------------------------------ account (optional Google sign-in) + points
+const account = createAccount({ config: FIREBASE, dbURL: params.get("rtdb") || FIREBASE.databaseURL, store: pref, onChange: accountUI, getName: () => $("name").value.trim() || "RACER" });
+function accountUI(a = account.state) {
+  show("account", account.enabled);
+  const on = !!a.user;
+  $("account").classList.toggle("on", on);
+  const p = a.profile;
+  $("accBadge").textContent = on ? ($("name").value.trim() || "R").slice(0, 1).toUpperCase() : "G";
+  $("accName").textContent = on ? `${p?.name || $("name").value.trim() || "RACER"} · ${p?.points || 0}점` : "점수 기록하기";
+  $("accSub").textContent = a.error
+    ? a.error
+    : on
+      ? `1등 ${p?.w1 || 0} · 2등 ${p?.w2 || 0} · 3등 ${p?.w3 || 0} · ${p?.games || 0}판`
+      : `${MIN_PLAYERS}인 이상 · 1~3등 ${POINTS.join("·")}점`;
+  $("accSub").classList.toggle("err", !!a.error);
+  $("accLogin").textContent = a.busy ? "로그인 중…" : on ? "로그아웃" : "Google 로그인";
+  $("accLogin").disabled = a.busy;
+}
+$("accLogin").onclick = async () => {
+  if (account.state.user) {
+    if (await askConfirm("로그아웃할까요? (점수는 계정에 그대로 남아요)", "로그아웃")) account.signOut();
+    return;
+  }
+  if (window.__inApp) {
+    account.state.error = "카카오톡 같은 앱 안 브라우저에서는 Google이 로그인을 막아요. '다른 브라우저로 열기' 후 로그인해 주세요.";
+    return accountUI();
+  }
+  account.signIn();
+};
+async function openRanking() {
+  show("rankPicker", true);
+  const list = $("rankList");
+  list.innerHTML = '<div class="rank-empty">불러오는 중…</div>';
+  try {
+    const rows = await account.leaderboard(30);
+    list.replaceChildren();
+    if (!rows.length) list.innerHTML = '<div class="rank-empty">아직 기록이 없어요. 친구와 한 판 해서 첫 점수를 올려 보세요!</div>';
+    rows.forEach((p, i) => {
+      const row = document.createElement("div");
+      row.className = "rank-row" + (p.uid === account.state.user?.uid ? " me" : "");
+      const rank = document.createElement("strong"),
+        name = document.createElement("span"),
+        sub = document.createElement("small"),
+        pts = document.createElement("b");
+      rank.textContent = i + 1;
+      name.textContent = p.name;
+      sub.textContent = `1등 ${p.w1} · ${p.games}판`;
+      pts.textContent = `${p.points}점`;
+      row.append(rank, name, sub, pts);
+      list.append(row);
+    });
+  } catch (e) {
+    console.warn("ranking:", e);
+    list.innerHTML = /DB 40[13]/.test(e?.message)
+      ? '<div class="rank-empty">랭킹을 볼 수 없어요. Firebase 콘솔의 DB 규칙을 v0.15용으로 바꿔 주세요.</div>'
+      : '<div class="rank-empty">랭킹을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>';
+  }
+}
+$("accRank").onclick = openRanking;
+$("rankClose").onclick = () => show("rankPicker", false);
+$("rankPicker").onclick = (e) => e.target === $("rankPicker") && show("rankPicker", false);
+$("name").addEventListener("change", () => account.rename($("name").value.trim() || "RACER"));
+accountUI();
+// restore a previous sign-in right away; otherwise fetch the login module in the background so the
+// Google popup can open straight from the tap (a slow import would make the browser block it)
+if (account.enabled) {
+  if (pref.get("tk-signed") === "1") account.load();
+  else setTimeout(() => account.load(), 2500);
+}
+function resultPoints(r) {
+  const el = $("resultPoints");
+  const finished = r?.finish !== null && r?.finish !== undefined;
+  const online = raceHumans >= MIN_PLAYERS;
+  const pts = online && finished && r.rank <= POINTS.length ? POINTS[r.rank - 1] : 0;
+  el.classList.toggle("gain", pts > 0);
+  show("resultPoints", account.enabled);
+  if (!account.enabled) return;
+  const signed = !!account.state.user;
+  if (!online) el.textContent = `점수는 ${MIN_PLAYERS}명 이상 함께한 판에서만 올라요 (AI 레이스 제외)`;
+  else if (!pts) el.textContent = "3등 안에 들면 점수가 올라요!";
+  else el.textContent = signed ? `+${pts}점 저장 중…` : `+${pts}점 — Google 로그인하면 기록돼요 (메뉴 위쪽)`;
+  if (!online || !signed) return;
+  account
+    .award({ rank: r.rank, humans: raceHumans, finished, name: $("name").value.trim() || "RACER" })
+    .then((res) => {
+      if (!res) return;
+      if (res.saved) el.textContent = pts ? `+${pts}점! 누적 ${res.total}점` : `기록 저장됨 · 누적 ${res.total}점 (3등 안에 들면 점수!)`;
+      else if (res.failed) el.textContent = pts ? `+${pts}점 — 저장하지 못했어요 (네트워크/DB 규칙 확인)` : "기록을 저장하지 못했어요";
+    });
 }
 
 // ------------------------------------------------------------------ loop
@@ -1197,6 +1293,11 @@ if (new URLSearchParams(location.search).has("debug"))
     get game() { return game; },
     input,
     step,
+    account,
+    resultPoints,
+    accountUI,
+    get humans() { return raceHumans; },
+    set humans(v) { raceHumans = v; },
   };
 try {
   visual = await createVisual($("world"), $("quality").value);
