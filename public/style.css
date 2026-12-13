@@ -1877,3 +1877,57 @@ body[data-orientation="portrait"] #pedals .pedal { width:40px; height:40px; }
 .result-points.gain {background:#edff50; color:#101723;}
 .result-points.hidden {display:none;}
 .acc-text small.err {color:#ffb86b; white-space:normal;}
+:root{--lime:#ffcf51;--glass:#0e3152ee}
+#brand .logo{color:white;font-weight:1000;font-style:italic;text-shadow:0 3px 8px #133f63}
+#brand .logo span{color:#ffdc63}
+#brand .logo-badge{background:#ffce3e;color:#122e4c;border-radius:50%;transform:none}
+#menu .menu-main{display:block;width:min(390px,100%);padding:23px;background:linear-gradient(150deg,#163d61f5,#09243df5);box-shadow:0 18px 55px #01244754;border:1px solid #ffffff45;border-radius:27px}
+#menu .menu-main h1{display:block;font-size:42px;letter-spacing:-2px;line-height:1.18;margin:4px 0;font-style:normal}
+#menu h1 em{color:#ffce4c;font-style:normal}
+#menu .eyebrow{font-size:11px;color:#82edff;letter-spacing:2px}
+#menu .menu-main p{font-size:13px;margin-bottom:13px}
+body[data-orientation=desktop] #menu{justify-content:flex-start;align-items:safe center;left:6vw}
+#menu .field-row,#menu .selector-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:9px 0}
+#menu .field-row label{color:#bad7eb;letter-spacing:0}
+#menu #kartBtn{grid-column:1/-1;width:100%;background:#244e70;border-radius:14px;height:57px}
+#menu input,#menu select,#menu button{border-radius:12px}
+#menu #solo{height:51px;background:linear-gradient(#ffde66,#ffbd38);box-shadow:0 4px #b26b19;color:#152940;font-size:17px;font-weight:1000;margin-bottom:5px}
+#menu .secondary,.panel .secondary{background:#245577;color:white}
+summary{font-size:12px;cursor:pointer;color:#b5d4e8;margin:12px 0}
+.race-top .route{width:100%;height:5px;background:#ffffff4a;border-radius:8px;overflow:hidden;margin:4px 0}
+.route i{display:block;background:#ffcf43;height:5px}
+#hud .race-top{background:#082842cf;border-radius:19px;padding:7px 16px;min-width:146px;text-align:center}
+#hud .race-top b{font-size:25px;color:#ffdc65}
+#hud #mapTitle{font-size:13px;letter-spacing:0;color:#fff}
+#hud #timer{font-size:13px}
+#hud .mini{display:none}
+#hud .slot,#hud .speedring,#hud .right-tools button{background-color:#0b3252cb;border-color:#ffffff88}
+body[data-orientation=portrait] #menu{justify-content:flex-start;padding-top:23vh}
+body[data-orientation=portrait] #menu .menu-main{padding:15px 19px;border-radius:23px}
+body[data-orientation=portrait] #menu .menu-main h1{font-size:30px}
+body[data-orientation=portrait] #menu #kartBtn{height:44px}
+body[data-orientation=portrait] #menu #solo{height:44px}
+@media(max-height:550px){#menu{align-items:safe center}#hud .race-top{padding:4px 9px;min-width:105px}#hud .race-top b{font-size:18px}}
+@media(max-height:710px){
+ body[data-orientation=desktop] #menu{inset:54px 12px 7px 4vw}
+ body[data-orientation=desktop] #menu .menu-main{padding:13px 18px;width:340px}
+ body[data-orientation=desktop] #menu h1{font-size:31px;margin:0}
+ body[data-orientation=desktop] #menu p,body[data-orientation=desktop] #menu .eyebrow{display:none}
+ body[data-orientation=desktop] #menu .field-row,body[data-orientation=desktop] #menu .selector-row,body[data-orientation=desktop] #menu summary{margin:6px 0}
+ body[data-orientation=desktop] #menu #kartBtn{height:40px}
+ body[data-orientation=desktop] #menu #solo{height:41px}
+ body[data-orientation=desktop] #brand{top:8px}
+}
+@media(pointer:coarse){
+ body[data-orientation=landscape] #hud .bottom-hud{bottom:calc(7px + env(safe-area-inset-bottom))}
+ body[data-orientation=landscape] #hud .speedring{height:31px;width:80px;padding:0;background:#092640d9;border-radius:11px}
+ body[data-orientation=landscape] #hud .speedring>div{display:flex;gap:4px;align-items:center;justify-content:center;background:none}
+ body[data-orientation=landscape] #hud .speedring strong{font-size:21px}
+ body[data-orientation=landscape] #hud .speedring small{font-size:9px}
+ body[data-orientation=landscape] #hud .race-top{display:grid;grid-template-columns:1fr 42px;align-items:center;gap:1px 6px;padding:4px 10px;top:6px;min-width:132px;border-radius:13px}
+ body[data-orientation=landscape] #hud .race-top #mapTitle{font-size:12px}
+ body[data-orientation=landscape] #hud .race-top .route,body[data-orientation=landscape] #timer{grid-column:1/-1;margin:1px}
+ body[data-orientation=landscape] #hud .race-top b,body[data-orientation=landscape] #pctUnit{font-size:15px}
+}
+#menu .map-btn canvas{max-height:37px}
+#menu #notice:empty{display:none}

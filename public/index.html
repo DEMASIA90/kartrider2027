@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
-    <title>KartRider · Arcade Racing</title>
+    <title>Pengu Dash · Arcade Racing</title>
     <script>
       // Do not force external-app redirects on startup: some mobile browsers block them.
       window.__inApp = /KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|everytimeApp|BAND\/| Line\//i.test(navigator.userAgent);
@@ -25,15 +25,15 @@
       #bootRetry[hidden] { display:none; }
       #boot:not([hidden]) ~ #brand { visibility:hidden; }
     </style>
-    <link rel="manifest" href="./manifest.webmanifest?v=0.15.0" />
+    <link rel="manifest" href="./manifest.webmanifest?v=1.0.0" />
     <meta name="theme-color" content="#101723" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="KartRider" />
+    <meta name="apple-mobile-web-app-title" content="Pengu Dash" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" href="./icons/icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=0.15.0" />
+    <link rel="stylesheet" href="./style.css?v=1.0.0" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800;900&amp;family=Noto+Sans+KR:wght@400;600;800&amp;display=swap" media="print" onload="this.media='all'" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -49,16 +49,16 @@
       <div id="inkfx"><i></i><i></i><i></i><i></i><i></i></div>
       <div id="flash"></div>
     </div>
-    <div id="boot" role="status" aria-live="polite">KartRider <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
+    <div id="boot" role="status" aria-live="polite">Pengu Dash <small id="bootStatus">게임 엔진 로딩 중…</small><button id="bootRetry" type="button" hidden>캐시 정리 후 다시 시작</button></div>
     <header id="brand">
-      <span class="logo-badge">KR</span><span class="logo">Kart<span>Rider</span></span><span class="tag">ARCADE RACING CLUB · V0.15</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
+      <span class="logo-badge">★</span><span class="logo">PENGU<span> DASH</span></span><span class="tag">HOME SERIES &nbsp; / &nbsp; 01</span><button id="orientation" class="orientation-btn" type="button" aria-label="주행 화면 모드 선택">주행: 세로 ↔</button>
     </header>
     <section id="menu" class="menu">
       <div class="menu-main">
-        <div class="eyebrow">01 / THE STARTING GRID</div>
-        <h1>READY <br />TO <em>RACE.</em></h1>
-        <p>코너는 드리프트로, 역전은 아이템으로.<br />8인 아케이드 카트 레이싱 · 아이템전</p>
-        <div class="mm-fields">
+        <div class="eyebrow">HOME SPLASH &nbsp; / &nbsp; 1,800 M</div>
+<h1>집 안 <em>대탈출!</em></h1>
+<p>세면대에서 장난감 방까지 · 최대 8인 아이템전</p>
+<div class="mm-fields">
         <div id="account" class="account-row hidden">
           <span id="accBadge" class="acc-badge" aria-hidden="true">G</span>
           <span class="acc-text"><b id="accName">점수 기록하기</b><small id="accSub">2인 이상 · 1~3등 3·2·1점</small></span>
@@ -78,18 +78,10 @@
         <div class="field-row">
           <label
             >총 참가자<select id="count">
-              <option>2</option>
+              <option value="1">혼자 연습</option><option>2</option>
               <option>4</option>
               <option>6</option>
               <option selected>8</option>
-            </select></label
-          ><label
-            >랩 수<select id="laps">
-              <option>1</option>
-              <option selected>2</option>
-              <option>3</option>
-              <option>4</option>
-              <option>5</option>
             </select></label
           ><label
             >그래픽<select id="quality">
@@ -99,29 +91,21 @@
             </select></label
           >
         </div>
-        <div class="selector-row"><button id="kartBtn" class="map-btn"><canvas id="selectedKartThumb" width="320" height="180"></canvas><span><small>차량 선택</small><b id="selectedKartName">크레스트</b></span><i>▸</i></button><button id="mapBtn" class="map-btn"><canvas width="110" height="76"></canvas><span><small>맵 선택</small><b></b></span><i>▸</i></button></div>
-        <div class="audio-settings" aria-label="사운드 설정">
+        <div class="selector-row"><button id="kartBtn" class="map-btn"><canvas id="selectedKartThumb" width="320" height="180"></canvas><span><small>보드 선택</small><b id="selectedKartName">블루 웨이브</b></span><i>▸</i></button></div>
+        <details><summary>음악 및 효과음</summary><div class="audio-settings" aria-label="사운드 설정">
           <div class="audio-head"><button id="menuSound" type="button" aria-pressed="true">소리 ON</button><small id="audioState" aria-live="polite">첫 터치로 소리 시작</small></div>
           <div class="audio-sliders"><label for="musicVolume"><span>배경음악 <b id="musicVolumeValue">52%</b></span><input id="musicVolume" type="range" min="0" max="100" value="52" /></label><label for="sfxVolume"><span>효과음 <b id="sfxVolumeValue">80%</b></span><input id="sfxVolume" type="range" min="0" max="100" value="80" /></label></div>
-        </div>
+        </div></details>
         </div>
         <div class="mm-actions">
-        <button id="solo" class="primary">AI 레이스 시작 <span>▶</span></button>
+        <button id="solo" class="primary">레이스 시작 <span>▶</span></button>
         <div class="join"><input id="roomcode" placeholder="방 번호 (영문/숫자 2~10자)" maxlength="10" autocomplete="off" /></div>
         <div class="online-btns"><button id="create" class="secondary">방 만들기 <span>＋</span></button><button id="join" class="secondary">입장 <span>↗</span></button></div>
         <button id="installBtn" class="install hidden">📲 앱으로 설치 (전체화면)</button>
         <div id="notice" aria-live="polite"></div>
         </div>
       </div>
-      <div class="menu-maps">
-        <div class="eyebrow">02 / SELECT CIRCUIT</div>
-        <div id="maps"></div>
-        <div class="hint">
-          <b>←↑→↓</b> 주행 · <b>Shift</b> 드리프트 · <b>1 · 2</b> 아이템 사용 · <b>R</b> 복귀<br />
-          GO! 순간 ↑ = 출발 부스터 · 드리프트 끝에 ↑ 다시 누르기 = 순간 부스터 · 물방울에 갇히면 ←→ 연타
-        </div>
-      </div>
-    </section>
+      </section>
     <section id="lobby" class="panel hidden">
       <div class="eyebrow">MULTIPLAYER / PRIVATE ROOM</div>
       <h2>출발 대기실</h2>
@@ -130,7 +114,7 @@
         <button id="shareCode" class="secondary">초대 보내기 <span>↗</span></button><button id="copyCode" class="secondary">링크 복사</button>
       </div>
       <div class="lobby-map">
-        <span><small>MAP</small><b id="lobbyInfo"></b></span><button id="lobbyMap" class="secondary hidden">맵 변경</button>
+        <span><small>MAP</small><b id="lobbyInfo"></b></span>
       </div>
       <p id="lobbyStatus" class="hint"></p>
       <div id="players"></div>
@@ -146,8 +130,8 @@
       </div>
       <div class="race-top">
         <span id="mapTitle"></span>
-        <div><b id="lap">1</b><span id="lapTotal">/3 LAP</span></div>
-        <strong id="timer">00:00.00</strong>
+        <div><b id="pctValue">0</b><span id="pctUnit">%</span></div>
+        <div class="route"><i id="routeFill"></i></div><strong id="timer">00:00.00</strong>
       </div>
       <div class="right-tools">
         <button id="raceOrientation" title="가로·세로 화면 전환" aria-label="화면 모드 전환">↔</button><button id="resetKart" title="트랙 복귀 (R)">↻</button><button id="sound" title="사운드" aria-label="전체 소리 켜기 또는 끄기" aria-pressed="true">♪</button
@@ -207,12 +191,12 @@
       <button id="rematch" class="primary hidden">한 판 더 ▶</button>
       <button id="retry" class="secondary">메뉴로 돌아가기</button>
     </section>
-    <div id="kartPicker" class="hidden" role="dialog" aria-modal="true" aria-label="차량 선택">
+    <div id="kartPicker" class="hidden" role="dialog" aria-modal="true" aria-label="보드 선택">
       <div class="picker-box garage-box">
-        <div class="picker-head"><div><small class="eyebrow">GARAGE / 9 CARS</small><b>차량 선택</b></div><button id="kartClose" aria-label="닫기">✕</button></div>
+        <div class="picker-head"><div><small class="eyebrow">BOARD SHOP / 09</small><b>보드 선택</b></div><button id="kartClose" aria-label="닫기">✕</button></div>
         <div class="garage-selected"><canvas id="garagePreview" width="320" height="180"></canvas><div><small id="garageType"></small><h2 id="garageName"></h2><p id="garageDesc"></p><div id="garageStats"></div></div></div>
         <div id="kartGrid"></div>
-        <button id="kartApply" class="primary">이 차 선택 <span>✓</span></button>
+        <button id="kartApply" class="primary">이 보드 선택 <span>✓</span></button>
       </div>
     </div>
     <div id="rankPicker" class="hidden" role="dialog" aria-modal="true" aria-label="랭킹">
@@ -223,12 +207,6 @@
         <p class="rank-foot">Google 이름·이메일은 저장하지 않아요. 랭킹에는 레이서 이름만 보여요.</p>
       </div>
     </div>
-    <div id="mapPicker" class="hidden">
-      <div class="picker-box">
-        <div class="picker-head"><b>맵 선택</b><button id="mapClose">✕</button></div>
-        <div id="mapGrid"></div>
-      </div>
-    </div>
     <div id="installTip" class="hidden"><span id="installText"></span><button id="installGo">설치</button><button id="installX">✕</button></div>
     <div id="confirm" class="hidden">
       <div class="confirm-box">
@@ -236,7 +214,7 @@
         <div><button id="confirmNo" class="secondary">취소</button><button id="confirmYes" class="primary">확인</button></div>
       </div>
     </div>
-    <div id="fallback" class="hidden">3D 모듈 또는 WebGL 사용 불가 · 2D 호환 모드</div>
+    <div id="fallback" class="hidden">WebGL 2를 지원하는 브라우저에서 실행해 주세요.</div>
     <script>
       // Independent bootstrap: remains available even when an ES module fails to import.
       (function () {
@@ -259,8 +237,8 @@
         retry.onclick = function () { recover(true); };
         window.tkBootFailure = function (error) {
           if (!document.getElementById("boot")) return;
-          console.error("KartRider startup:", error);
-          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v0.15)";
+          console.error("Pengu Dash startup:", error);
+          status.textContent = "게임 로딩에 실패했습니다. 다시 시작해 주세요. (v1.0)";
           retry.hidden = false;
           // One automatic retry, never an endless refresh loop. Do not erase offline assets automatically.
           if (navigator.onLine !== false && !params.has("tk-retry")) recover(false);
@@ -275,7 +253,7 @@
       })();
     </script>
     <script type="module">
-      import("./app.mjs?v=0.15.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
+      import("./app.mjs?v=1.0.0").then(() => window.tkBootReady()).catch(window.tkBootFailure);
     </script>
   </body>
 </html>

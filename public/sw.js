@@ -1,12 +1,12 @@
-// KartRider v0.15 — network-first, exact-version offline cache.
-const VERSION = '0.15.0';
+// Pengu Dash v1.0 — network-first, exact-version offline cache.
+const VERSION = '1.0.0';
 const CACHE = 'turbo-kart-v10-' + VERSION;
 const base = self.registration.scope;
 const abs = p => new URL(p, base).href;
 const versioned = p => abs(p + '?v=' + VERSION);
 const shell = versioned('index.html');
 const ASSETS = [
-  ...['style.css','view-config.mjs','app.mjs','audio.mjs','core.mjs','karts.mjs','visual.mjs','p2p.mjs','netsync.mjs','account.mjs','firebase-config.js','manifest.webmanifest'].map(versioned),
+  ...['course.mjs','style.css','view-config.mjs','app.mjs','audio.mjs','core.mjs','karts.mjs','visual.mjs','p2p.mjs','netsync.mjs','account.mjs','firebase-config.js','manifest.webmanifest'].map(versioned),
   ...['icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png','icons/apple-touch-icon.png',
   'vendor/three.module.min.js','vendor/three.core.min.js','vendor/firebase-auth.mjs',
   ...['EffectComposer','RenderPass','UnrealBloomPass','OutputPass','Pass','ShaderPass','MaskPass'].map(x=>'vendor/addons/postprocessing/'+x+'.js'),

@@ -1,12 +1,13 @@
-import { stageOrientation, localDelta } from "./view-config.mjs?v=0.15.0";
-import { KartAudio } from "./audio.mjs?v=0.15.0";
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=0.15.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=0.15.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=0.15.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=0.15.0";
-import { NetSync } from "./netsync.mjs?v=0.15.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=0.15.0";
-import { createAccount, POINTS, MIN_PLAYERS } from "./account.mjs?v=0.15.0";
+import {zone} from './course.mjs?v=1.0.0'
+import { stageOrientation, localDelta } from "./view-config.mjs?v=1.0.0";
+import { KartAudio } from "./audio.mjs?v=1.0.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=1.0.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=1.0.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=1.0.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=1.0.0";
+import { NetSync } from "./netsync.mjs?v=1.0.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=1.0.0";
+import { createAccount, POINTS, MIN_PLAYERS } from "./account.mjs?v=1.0.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -23,7 +24,7 @@ const ICON = {
 $("resetKart").innerHTML = ICON.reset;
 $("exit").innerHTML = ICON.close;
 let selectedKart = "crest", draftKart = "crest";
-let selected = "gangnam",
+let selected = "home",
   visual,
   local,
   net = null,
@@ -278,12 +279,13 @@ const viewportOrientation = matchMedia('(orientation: portrait)');
 if (viewportOrientation.addEventListener) viewportOrientation.addEventListener('change', clearDrivingControls);
 else viewportOrientation.addListener?.(clearDrivingControls);
 const kartCanvases = new Map();
-function fallbackThumb(k,canvas) {
-  const c=canvas.getContext('2d'); c.fillStyle='#142438';c.fillRect(0,0,320,180);
-  c.save(); c.translate(160,90); c.rotate(-.37); c.fillStyle='#080f1b';
-  for(const x of [-56,56])for(const y of [-45,45]){c.beginPath();roundedPath(c, x-16,y-21,32,42,10);c.fill();}
-  c.fillStyle=hex(k.color); c.beginPath();roundedPath(c, -43,-76,86,152,['bubble','beetle','roadster'].includes(k.shape)?40:10);c.fill();
-  c.fillStyle=hex(k.accent);c.fillRect(-7,-70,14,120);c.fillStyle='#17243b';c.beginPath();c.arc(0,10,24,0,Math.PI*2);c.fill(); c.restore();
+function fallbackThumb(k,canvas){
+ const c=canvas.getContext('2d')
+ function dot(x,y,r,h,col){c.fillStyle=col;c.beginPath();c.ellipse(x,y,r,h,0,0,7);c.fill()}
+ dot(160,133,116,38,hex(k.color));dot(160,127,110,32,'#ffffff77');dot(160,126,104,29,hex(k.color))
+ dot(160,83,56,68,'#101e38');dot(160,105,45,38,'white')
+ for(let d of [-1,1]){dot(160+d*17,68,24,27,'white');dot(160+d*17,67,7,10,'#112035');dot(160+d*61,101,26,12,'#101e38');dot(160+d*27,136,18,10,'orange')}
+ dot(160,86,14,7,'orange')
 }
 for(const k of KARTS){
   const b=document.createElement('button');b.className='kart-card';b.type='button';b.dataset.kart=k.id;
@@ -314,7 +316,7 @@ function configure() {
     kart: selectedKart,
     map: selected,
     count: +$("count").value,
-    laps: +$("laps").value,
+    laps: 1,
     difficulty: $("difficulty").value,
   };
 }
@@ -326,39 +328,12 @@ function setMap(id, source) {
 }
 function menuMap(id) {
   selected = id;
-  document.querySelectorAll(".map-card").forEach((b) => b.classList.toggle("selected", b.dataset.id === id));
-  const m = MAPS.find((x) => x.id === id);
-  $("mapBtn").querySelector("b").textContent = `${m.name} · ${m.level}`;
-  drawMap($("mapBtn").querySelector("canvas"), makeTrack(id), [], "", true);
-  preview = createRace(id, [{ id: "local", name: $("name").value || "RACER", kart: selectedKart }], 1, 3);
+  preview = createRace(id, [{ id: "local", name: $("name").value || "RACER", kart: selectedKart }], 1, 1);
   setMap(id, preview);
 }
-// map cards: side panel (PC) + pop-up picker (phone)
-for (const host of [$("maps"), $("mapGrid")])
-  for (const m of MAPS) {
-    const b = document.createElement("button");
-    b.className = "map-card";
-    b.dataset.id = m.id;
-    const cv = document.createElement("canvas");
-    cv.width = 220;
-    cv.height = 150;
-    drawMap(cv, makeTrack(m.id), [], "", true);
-    const info = document.createElement("div");
-    info.innerHTML = `<b>${m.name}</b><small>${m.en}</small><em>${m.desc || ""}</em><small class="level">${m.level}</small>`;
-    b.append(cv, info);
-    b.onclick = () => {
-      menuMap(m.id);
-      show("mapPicker", false);
-      if (mode === "lobby" && isHost()) p2p.setMap(m.id); // host changes the room's map
-    };
-    host.append(b);
-  }
-$("mapBtn").onclick = () => show("mapPicker", true);
-$("mapClose").onclick = () => show("mapPicker", false);
-$("mapPicker").onclick = (e) => e.target === $("mapPicker") && show("mapPicker", false);
 $("difficulty").value = "normal";
 // graphics always start on "low" (change it in the menu if your PC is fast)
-$("quality").value = new URLSearchParams(location.search).get("q") || "low";
+$("quality").value = new URLSearchParams(location.search).get("q") || "medium";
 $("quality").onchange = () => {
   visual?.setQuality?.($("quality").value);
 
@@ -369,7 +344,7 @@ function view(next) {
   mode = next;
   applyOrientation();
   clearDrivingControls();
-  audio.setScene(next, next === "race" ? game?.map : "gangnam");
+  audio.setScene(next, next === "race" ? game?.map : "home");
   show("menu", next === "menu");
   show("lobby", next === "lobby");
   show("hud", next === "race");
@@ -397,7 +372,7 @@ function begin(s, id, kind, source) {
   view("race");
   $("mapTitle").textContent = track.en;
   $("total").textContent = s.racers.length;
-  $("lapTotal").textContent = `/${s.laps} LAP`;
+  $("pctUnit").textContent = "%";
   for (const id of ["feed", "toast", "banner", "warn"]) $(id).textContent = "";
   $("leaderboard").replaceChildren();
   for (const i of [0, 1]) $("slot" + i).dataset.item = "x";
@@ -435,7 +410,7 @@ function lobby(s) {
   roomCode = s.code;
   $("roomDisplay").textContent = s.code;
   const m = MAPS.find((x) => x.id === s.map);
-  $("lobbyInfo").textContent = `${m?.name || ""} · ${s.laps} LAP · ${s.players.length}/${s.count}명`;
+  $("lobbyInfo").textContent = `${m?.name || ""} · 1,800 m · ${s.players.length}/${s.count}명`;
   if (s.map && s.map !== selected && visual) menuMap(s.map); // background follows the room's map
   const rows = [];
   for (const p of s.players) {
@@ -470,7 +445,6 @@ function lobby(s) {
   const amHost = s.host === myId;
   $("startOnline").disabled = !amHost || s.running;
   $("startOnline").textContent = amHost ? "레이스 시작 ▶" : "방장이 시작할 때까지 대기";
-  show("lobbyMap", amHost && onlineMode === "p2p");
   show("shareCode", onlineMode === "p2p" && !!navigator.share);
   $("copyCode").textContent = onlineMode === "p2p" ? "링크 복사" : "방 코드 복사";
 }
@@ -490,6 +464,7 @@ function backToMenu(msg = "") {
 
 async function connect(kind) {
   if (!visual || !onlineMode) return;
+  if(kind==="create"&&+$("count").value<2)$("count").value="2";
   if (onlineMode === "server") return connectServer(kind);
   const c = configure();
   const code = $("roomcode").value.trim().toUpperCase();
@@ -652,10 +627,9 @@ $("startOnline").onclick = async () => {
 };
 $("shareCode").onclick = async () => {
   try {
-    await navigator.share({ title: "KartRider", text: `카트 한 판 하자! 방 번호 ${roomCode}`, url: shareLink(roomCode) });
+    await navigator.share({ title: "Pengu Dash", text: `펭귄 보드 한 판 하자! 방 번호 ${roomCode}`, url: shareLink(roomCode) });
   } catch {}
 };
-$("lobbyMap").onclick = () => show("mapPicker", true);
 $("copyCode").onclick = async () => {
   const text = onlineMode === "p2p" ? shareLink(roomCode) : roomCode;
   try {
@@ -705,7 +679,6 @@ const confirmOpen = () => !$("confirm").classList.contains("hidden");
 // in-app "back": race → (ask) leave · lobby/results → menu · menu → (ask) quit
 async function goBack() {
   if (!$("kartPicker").classList.contains("hidden")) return show("kartPicker", false);
-  if (!$("mapPicker").classList.contains("hidden")) return show("mapPicker", false);
   if (!$("rankPicker").classList.contains("hidden")) return show("rankPicker", false);
   if (confirmOpen()) {
     $("confirmNo").click();
@@ -806,7 +779,8 @@ function hud(s) {
   const r = s.racers.find((r) => r.id === myId);
   if (!r) return;
   $("rank").textContent = r.rank;
-  $("lap").textContent = clamp(Math.floor(Math.max(0, r.progress) / track.length) + 1, 1, s.laps);
+  $("pctValue").textContent = Math.floor(clamp(r.progress/track.length,0,1)*100);
+  $("mapTitle").textContent=zone(r.progress);$("routeFill").style.width=clamp(100*r.progress/track.length,0,100)+"%";
   $("timer").textContent = time(s.time);
   $("speed").textContent = String(Math.round(Math.abs(r.speed) * 6.4)).padStart(3, "0");
   $("speedRing").style.setProperty("--speed", `${clamp(Math.abs(r.speed) * 6.4 * 1.1, 0, 360)}deg`);
@@ -885,7 +859,7 @@ function hud(s) {
   fx("shrink", r.shrink > 0);
   if (performance.now() > toastUntil) $("toast").textContent = "";
   if (performance.now() > bannerUntil) $("banner").textContent = "";
-  audio.setFinal(s.laps > 1 && s.time >= 0 && r.progress >= track.length * (s.laps - 1));
+  audio.setFinal(r.progress>1500);
   audio.drive(r, {active:mode==='race',gas:input.gas,warning:!!incoming,paused:!!(local&&!p2p&&confirmOpen())});
   if (s.phase === "results") results(s);
 }
@@ -917,6 +891,8 @@ function events(s) {
     }
     const it = ITEMS[e.item];
     switch (e.type) {
+      case "dive": sound("splash");flash();break;
+      case "surface": toast(({soap:"비누 · 미끄러짐",milk:"우유 · 미끄러짐",flour:"밀가루 · 감속",cookie:"쿠키 부스트!",paw:"고양이 펀치!",eddy:"물살 주의!",yarn:"털실 공 충돌",rug:"러그 · 감속"})[e.kind]||"장애물 충돌",800);break;
       case "pickup":
         if (e.gauge) toast(`🔥 드리프트 게이지 → 부스터!`, 1200);
         else {
@@ -971,10 +947,6 @@ function events(s) {
       case "fall":
         toast("추락!", 1000, "bad");
         sound("fall");
-        break;
-      case "lap":
-        banner(e.final ? "FINAL LAP!" : `LAP ${e.lap}`);
-        sound(e.final ? "final" : "lap");
         break;
       case "wall": case "bump": case "respawn": case "reset": case "cloudhit": case "boxbreak":
         sound(e.type === "cloudhit" ? "cloud" : e.type === "boxbreak" ? "pickup" : e.type);
@@ -1248,7 +1220,7 @@ addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   installEvt = e;
   show("installBtn", true);
-  installTip("KartRider를 앱으로 설치하면 전체화면으로 바로 실행됩니다.", true);
+  installTip("Pengu Dash를 앱으로 설치하면 전체화면으로 바로 실행됩니다.", true);
 });
 async function doInstall() {
   show("installTip", false);

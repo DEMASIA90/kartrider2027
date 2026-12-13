@@ -1,7 +1,7 @@
 {
-  "name": "KartRider",
-  "short_name": "KartRider",
-  "description": "8인 아케이드 카트 레이싱 · 아이템전",
+  "name": "Pengu Dash",
+  "short_name": "Pengu Dash",
+  "description": "8인 아케이드 펭귄 보드 레이싱 · 아이템전",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",

@@ -3,7 +3,7 @@ import { MAPS, createRace, step, setInput, makeTrack, project, ground, at, snaps
 import { encodeSnap, decodeSnap } from "./public/p2p.mjs";
 import { NetSync } from "./public/netsync.mjs";
 
-// 1) every map: 8 AI karts complete 2 laps; jumps / pads / items actually happen
+// 1) every map: 8 AI karts complete one course; jumps / pads / items actually happen
 for (const m of MAPS) {
   const r = createRace(m.id, [], 8, 2, "normal", 123);
   const seen = {};
@@ -26,14 +26,14 @@ for (const m of MAPS) {
 
 // 2) 30 Hz server tick also works
 {
-  const r = createRace("gangnam", [], 4, 1, "hard", 7);
+  const r = createRace("home", [], 4, 1, "hard", 7);
   for (let i = 0; i < 30 * 200 && r.phase !== "results"; i++) step(r, 1 / 30);
   assert.ok(r.winner, "30Hz finish");
   console.log("30Hz tick: PASS");
 }
 
 // 3) items: key 1 → slot 1, key 2 → slot 2
-const g = createRace("gangnam", [{ id: "human", name: "Test" }], 2, 1, "normal", 42),
+const g = createRace("home", [{ id: "human", name: "Test" }], 2, 1, "normal", 42),
   p = g.racers[0];
 g.time = 0;
 g.phase = "racing";
@@ -64,7 +64,7 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
 
 // 4) start boost: pressing gas right at GO
 {
-  const s = createRace("gangnam", [{ id: "h", name: "H" }], 1, 1, "normal", 1);
+  const s = createRace("home", [{ id: "h", name: "H" }], 1, 1, "normal", 1);
   for (let i = 0; i < 60 * 3.1; i++) step(s, 1 / 60); // t ≈ -0.1
   setInput(s, "h", { gas: 1 });
   for (let i = 0; i < 12; i++) step(s, 1 / 60);
@@ -74,20 +74,16 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
 
 // 5) v0.13: city map geometry, drift gauge → booster, 순간부스터 button, car-box collisions
 {
-  for (const m of MAPS) {
-    const t = makeTrack(m.id),
-      n = t.nodes;
-    let minR = 1e9;
-    for (let i = 0; i < n.length; i++) {
-      const a = n[(i - 4 + n.length) % n.length], b = n[i], c = n[(i + 4) % n.length];
-      const A = Math.hypot(b.x - a.x, b.z - a.z), B = Math.hypot(c.x - b.x, c.z - b.z), C = Math.hypot(c.x - a.x, c.z - a.z);
-      const area = Math.abs((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)) / 2;
-      if (area > 1e-6) minR = Math.min(minR, (A * B * C) / (4 * area));
-    }
-    assert.ok(minR > m.width / 2 + 5, `${m.id}: corners wider than the road (${minR.toFixed(1)})`);
-  }
+  assert.equal(MAPS.length,1)
+  const race=createRace('home',[],8,5)
+  assert.equal(race.laps,1)
+  assert.equal(at(race.track,1800).z,1800)
+  assert.equal(at(race.track,-12).z,-12)
+  const {jumps,base,lift,bearing}=await import('./public/course.mjs')
+  for(let s=0;s<=1800;s++)assert.ok(Math.abs(bearing(s+1)-bearing(s))<1/15)
+  for(let [a,b] of jumps){assert.ok(lift((a+b)/2)>4);assert.equal(lift(b),0)}
   // gauge full → booster right away, gauge empty again (even while still drifting)
-  const d = createRace("gangnam", [{ id: "h", name: "H" }], 1, 1, "normal", 1);
+  const d = createRace("home", [{ id: "h", name: "H" }], 1, 1, "normal", 1);
   d.time = 0;
   d.phase = "racing";
   const r = d.racers[0];
@@ -106,10 +102,11 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   step(d, 1 / 60);
   assert.ok(r.items.includes("boost") && r.charge === 0, "booster after a slot freed");
   // 순간부스터: only from a button press inside the window (never automatic)
-  const ib = createRace("gangnam", [{ id: "h", name: "H" }], 1, 1, "normal", 1);
+  const ib = createRace("home", [{ id: "h", name: "H" }], 1, 1, "normal", 1);
   ib.time = 0;
   ib.phase = "racing";
   const q = ib.racers[0];
+  ib.track.features=[];Object.assign(q,{s:670,z:670,progress:670});
   for (let i = 0; i < 120; i++) (setInput(ib, "h", { gas: 1 }), step(ib, 1 / 60));
   for (let i = 0; i < 50; i++) (setInput(ib, "h", { gas: 1, steer: 1, drift: true }), step(ib, 1 / 60));
   for (let i = 0; i < 40; i++) (setInput(ib, "h", { gas: 1 }), step(ib, 1 / 60));
@@ -120,16 +117,16 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   assert.ok(q.boostKind === "instant" && ib.events.some((e) => e.type === "instant"), "BOOST button fires 순간부스터");
   // collisions: head-on cars stop each other (blocking); rear-end pushes the front car
   const crash = (vA, vB, flip) => {
-    const c = createRace("gangnam", [{ id: "a", name: "A" }, { id: "b", name: "B" }], 2, 3, "normal", 1);
+    const c = createRace("home", [{ id: "a", name: "A" }, { id: "b", name: "B" }], 2, 3, "normal", 1);
     c.time = 1;
     c.phase = "racing";
     const [A, Bc] = c.racers;
-    for (const [k, ds, v, f] of [[A, 0, vA, 0], [Bc, 9, vB, flip]]) {
-      const p = at(c.track, 120 + ds),
+    for (const [k, ds, v, f] of [[A, 0, vA, 0], [Bc, 3.9, vB, flip]]) {
+      const p = at(c.track, 10 + ds),
         h = Math.atan2(p.tx, p.tz) + f;
       Object.assign(k, { x: p.x, z: p.z, y: p.y, s: p.s, progress: p.s, heading: h, yaw: h, speed: v });
     }
-    for (let i = 0; i < 30; i++) (setInput(c, "a", { gas: 1 }), setInput(c, "b", { gas: 1 }), step(c, 1 / 60));
+    for (let i = 0; i < 5; i++) (setInput(c, "a", { gas: 1 }), setInput(c, "b", { gas: 1 }), step(c, 1 / 60));
     return [A.speed, Bc.speed, c.events.some((e) => e.type === "bump")];
   };
   const [ha, hb, hbump] = crash(30, 25, Math.PI);
@@ -138,26 +135,26 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   assert.ok(rb > 25 && ra < 34, `rear-end push: ${ra.toFixed(1)} / ${rb.toFixed(1)}`);
   // damage: wall crash dents the car, top speed falls to 100 km/h at 99
   const top = (dmg) => {
-    const c = createRace("gangnam", [{ id: "a", name: "A" }], 1, 3, "normal", 1);
+    const c = createRace("home", [{ id: "a", name: "A" }], 1, 3, "normal", 1);
     c.time = 1;
     c.phase = "racing";
     c.racers[0].damage = dmg;
-    for (let i = 0; i < 60 * 12; i++) (setInput(c, "a", { gas: 1 }), step(c, 1 / 60));
+    for (let i = 0; i < 60 * 4; i++) (setInput(c, "a", { gas: 1 }), step(c, 1 / 60));
     return c.racers[0].speed * 6.4;
   };
   const t0 = top(0),
     t99 = top(99);
   assert.ok(t0 > 190 && Math.abs(t99 - 100) < 4, `top speed ${t0.toFixed(0)} → ${t99.toFixed(0)} km/h`);
-  const w = createRace("gangnam", [{ id: "a", name: "A" }], 1, 3, "normal", 1);
+  const w = createRace("home", [{ id: "a", name: "A" }], 1, 3, "normal", 1);
   w.time = 1;
   w.phase = "racing";
   const wr = w.racers[0],
-    wp = at(w.track, 150),
+    wp = at(w.track, 15,7),
     wh = Math.atan2(wp.tx, wp.tz) + 1.2;
   Object.assign(wr, { x: wp.x, z: wp.z, s: wp.s, progress: wp.s, heading: wh, yaw: wh, speed: 34 });
   for (let i = 0; i < 40; i++) (setInput(w, "a", { gas: 1 }), step(w, 1 / 60));
   assert.ok(wr.damage > 8, "wall crash damage: " + wr.damage);
-  const it = createRace("gangnam", [{ id: "a", name: "A" }, { id: "b", name: "B" }], 2, 3, "normal", 1);
+  const it = createRace("home", [{ id: "a", name: "A" }, { id: "b", name: "B" }], 2, 3, "normal", 1);
   it.time = 1;
   it.phase = "racing";
   it.racers[1].items = ["lightning"];
@@ -165,7 +162,7 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   it.racers[1].progress = -50;
   step(it, 1 / 60);
   assert.ok(it.racers[0].damage > 0 && it.racers[0].damage <= 3, "item hit = small damage: " + it.racers[0].damage);
-  console.log("City corners, gauge → booster, 순간부스터 button, car-box collisions, damage: PASS");
+  console.log("Open course, gauge → booster, 순간부스터 button, car-box collisions, damage: PASS");
   {
     // v0.15 points: top 3 only, and only when 2+ people raced (AI don't count)
     const acc = await import("./public/account.mjs");
@@ -203,7 +200,7 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   let clock = 0,
     rnd = 7;
   const R = () => (rnd = (rnd * 1103515245 + 12345) >>> 0) / 4294967296;
-  const race = createRace("gangnam", [{ id: "h", name: "H" }, { id: "g", name: "G" }], 6, 2, "normal", 9);
+  const race = createRace("home", [{ id: "h", name: "H" }, { id: "g", name: "G" }], 6, 2, "normal", 9);
   race.time = 0;
   race.phase = "racing";
   const base = { ...snapshot(race), events: [] };
@@ -250,7 +247,7 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   let clock = 0,
     rnd = 11;
   const R = () => (rnd = (rnd * 1103515245 + 12345) >>> 0) / 4294967296;
-  const race = createRace("gangnam", [{ id: "h", name: "H" }, { id: "g", name: "G", remote: true }], 6, 2, "normal", 21);
+  const race = createRace("home", [{ id: "h", name: "H" }, { id: "g", name: "G", remote: true }], 6, 2, "normal", 21);
   race.time = 0;
   race.phase = "racing";
   const T = race.track;
@@ -267,7 +264,7 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   };
   // the pilot's sign convention: positive steer turns left in core (yaw += steer…) → match it
   const steerSign = (() => {
-    const g = createRace("gangnam", [{ id: "a", name: "A" }], 1, 1, "normal", 1);
+    const g = createRace("home", [{ id: "a", name: "A" }], 1, 1, "normal", 1);
     g.time = 0; g.phase = "racing"; const r = g.racers[0]; r.speed = 20; const y0 = r.yaw;
     setInput(g, "a", { gas: 1, steer: 1 }); step(g, 0.2); return Math.sign(r.yaw - y0);
   })();
@@ -368,24 +365,45 @@ assert.equal(new Set(KARTS.map(k=>k.shape)).size,9);
 assert.ok(KARTS.every(k=>k.stats.reduce((a,b)=>a+b,0)===30));
 assert.equal(safeKart('invalid'),'crest');
 for(const k of KARTS){
- const g=createRace('gangnam',[{id:'h',name:'Test',kart:k.id}],1,1,'normal',1);
+ const g=createRace('home',[{id:'h',name:'Test',kart:k.id}],1,1,'normal',1);
  assert.equal(g.racers[0].kart,k.id);
  const snap=snapshot(g);assert.equal(decodeSnap(encodeSnap(snap),snap).racers[0].kart,k.id);
 }
 function acceleration(id){
- const g=createRace('gangnam',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
+ const g=createRace('home',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
  setInput(g,'h',{gas:1});for(let i=0;i<30;i++)step(g,1/60);return g.racers[0].speed;
 }
 assert.ok(acceleration('pico')>acceleration('hauler'));
 function charge(id){
- const g=createRace('gangnam',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
+ const g=createRace('home',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
  g.racers[0].speed=20;setInput(g,'h',{gas:1,steer:.5,drift:true});step(g,1/60);return g.racers[0].charge;
 }
 assert.ok(charge('zephyr')>charge('hauler'));
 function trap(id){
- const g=createRace('gangnam',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
+ const g=createRace('home',[{id:'h',name:'Test',kart:id}],1,1,'normal',1);g.phase='racing';g.time=0;
  const r=g.racers[0];g.hazards.push({id:99,type:'waterbomb',owner:'other',x:r.x,y:r.y,z:r.z,ttl:0,age:1});step(g,1/60);return r.trap;
 }
 assert.ok(trap('shuttle')>0 && trap('shuttle')<trap('striker'));
 assert.ok(kartPhysics('hauler').mass>kartPhysics('pico').mass);
 console.log('v0.7 catalog, model snapshot, acceleration, drift charge, recovery and mass: PASS');
+
+// Course-specific collisions and endpoint.
+function enter(z,x){
+ const g=createRace("home",[{id:"h"}],1,5,"normal",12)
+ g.phase="racing";g.time=1
+ const r=g.racers[0]
+ Object.assign(r,{x,z:z-.2,s:z-.2,progress:z-.2,y:ground(g.track,z-.2).y,speed:30})
+ step(g,1/60)
+ return {r,g}
+}
+assert.ok(enter(1023,-2).r.slipEnd>1023)
+assert.ok(!enter(1023,8).r.slipEnd)
+assert.ok(enter(1047,4).r.boost>1)
+assert.ok(enter(981,4).r.speed<21)
+assert.ok(enter(1069,-6).r.stun>0)
+assert.ok(enter(1069,6).r.stun===0)
+assert.ok(enter(90,0).r.air)
+assert.ok(!enter(130,0).r.air)
+assert.equal(enter(1800,0).g.phase,'results')
+assert.equal(enter(1799,0).g.phase,'racing')
+console.log('Milk, cookie, flour, cat paw, jumps, single finish: PASS')

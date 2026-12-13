@@ -1,167 +1,12 @@
-import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=0.15.0";
+import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=1.0.0";
 // TURBO KART — shared race rules (no Three.js / DOM). Runs in browser (solo) and on the server (online).
 // v0.2: 2x wider tracks, elevation, dash panels, jump ramps (+ gaps), KartRider-style item mode, start/instant boost.
 
 export const G = 30; // gravity (units/s^2)
 export const KART = { max: 34, boostMax: 50, accel: 17, boostAccel: 32, brake: 30, reverse: -7 };
 
-// points: [x, z, y]. features: t = fraction of lap length.
-//  boost: dash panel { lane: center (-1..1 of half width), span: fraction of full width, len }
-//  jump:  ramp spanning whole road { len, h, gap? } — gap = missing road after the ramp (fall = respawn)
-//  ice:   low-grip zone { t, len }
-// ---------------------------------------------------------------- city maps (v0.13)
-// Loops through real streets, in their real order and direction, scaled down for racing (1 unit ≈ 3 m).
-// corners: [x(east), z(north), y(height)] — city blocks, rounded with short arcs so the streets stay straight.
-// cross: positions (0..1 of a lap) of crossing streets · signs: overhead road signs.
-function cityLoop(corners, r, step = 55) {
-  const n = corners.length,
-    C = corners;
-  // per corner: incoming / outgoing directions, turn angle and tangent length of the circular fillet
-  const info = C.map((P, i) => {
-    const A = C[(i - 1 + n) % n],
-      B = C[(i + 1) % n];
-    const lin = Math.hypot(P[0] - A[0], P[1] - A[1]),
-      lout = Math.hypot(B[0] - P[0], B[1] - P[1]);
-    const din = [(P[0] - A[0]) / lin, (P[1] - A[1]) / lin],
-      dout = [(B[0] - P[0]) / lout, (B[1] - P[1]) / lout];
-    const phi = Math.acos(Math.max(-1, Math.min(1, din[0] * dout[0] + din[1] * dout[1]))),
-      tanH = Math.tan(phi / 2);
-    const tl = Math.min((P[3] ?? r) * tanH, lin * 0.42, lout * 0.42);
-    return { P, din, dout, phi, tanH, tl, lout, cr: din[0] * dout[1] - din[1] * dout[0] };
-  });
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const { P, din, phi, tanH, tl, lout, cr } = info[i],
-      B = C[(i + 1) % n],
-      y = P[2] || 0;
-    const R = tanH > 1e-4 ? tl / tanH : 0;
-    if (R < 1e-3 || phi < 0.02) out.push([P[0], P[1], y]);
-    else {
-      // circular arc from the end of the incoming street to the start of the outgoing street
-      const p1 = [P[0] - din[0] * tl, P[1] - din[1] * tl];
-      const perp = cr > 0 ? [-din[1], din[0]] : [din[1], -din[0]];
-      const O = [p1[0] + perp[0] * R, p1[1] + perp[1] * R];
-      const v = [p1[0] - O[0], p1[1] - O[1]],
-        k = Math.max(3, Math.ceil(phi / 0.18)),
-        sg = cr > 0 ? 1 : -1;
-      for (let j = 0; j <= k; j++) {
-        const a = (sg * phi * j) / k,
-          ca = Math.cos(a),
-          sa = Math.sin(a);
-        out.push([O[0] + v[0] * ca - v[1] * sa, O[1] + v[0] * sa + v[1] * ca, y]);
-      }
-    }
-    // straight street to the next corner: intermediate points keep it straight
-    const L = lout - tl - info[(i + 1) % n].tl,
-      k = Math.floor(L / step);
-    for (let j = 1; j <= k; j++) {
-      const u = (tl + (L * j) / (k + 1)) / lout;
-      out.push([P[0] + (B[0] - P[0]) * u, P[1] + (B[1] - P[1]) * u, y + ((B[2] || 0) - y) * u]);
-    }
-  }
-  return out;
-}
-export const MAPS = [
-  {
-    id: "gangnam",
-    sky: 0x9cc8ef, ground: 0x8e9496, road: 0x3b3f46, accent: 0x2f7dff,
-    name: "강남대로",
-    en: "GANGNAM-DAERO",
-    level: "EASY",
-    desc: "강남역 → 신논현 → 봉은사로 → 언주로 → 테헤란로",
-    width: 30,
-    grip: 1,
-    points: cityLoop([[0, 0, 0], [-75, 310, 0], [200, 375, 0], [335, 150, 0]], 50),
-    cross: [0, 0.13, 0.26, 0.38, 0.5, 0.62, 0.76, 0.88],
-    signs: [
-      { t: 0.05, text: "강남대로", sub: "↑ 신논현역 · 신사" },
-      { t: 0.31, text: "봉은사로", sub: "→ 언주역 · 삼성동" },
-      { t: 0.54, text: "언주로", sub: "↓ 역삼 · 도곡" },
-      { t: 0.8, text: "테헤란로", sub: "← 역삼역 · 강남역" },
-    ],
-    features: [
-      { type: "boost", t: 0.08, lane: 0, span: 0.4, len: 8 },
-      { type: "boost", t: 0.45, lane: -0.35, span: 0.35, len: 8 },
-      { type: "boost", t: 0.7, lane: 0.35, span: 0.35, len: 8 },
-    ],
-  },
-  {
-    id: "gangbyeon",
-    sky: 0xf2c79a, ground: 0x6f9a52, road: 0x43464c, accent: 0x2fb8a0,
-    name: "강변북로",
-    en: "GANGBYEON EXPRESSWAY",
-    level: "HARD",
-    desc: "강변북로 → 한남대교 → 올림픽대로 → 반포대교, 한강을 한 바퀴",
-    width: 28,
-    grip: 1,
-    points: cityLoop(
-      [[0, 268, 2], [215, 296, 2, 60], [425, 282, 2], [462, 205, 4, 32], [474, 125, 7], [484, 40, 4], [436, -12, 2, 32], [215, -32, 2, 60], [30, -8, 2], [-12, 52, 4, 32], [-22, 130, 7], [-14, 212, 4]],
-      42,
-      60,
-    ),
-    river: { c: 128, half: 70, amp: 8, freq: 1 / 160 },
-    cross: [],
-    signs: [
-      { t: 0.04, text: "강변북로", sub: "→ 한남대교 · 구리", green: true },
-      { t: 0.3, text: "한남대교", sub: "↓ 강남 · 신사", green: true },
-      { t: 0.5, text: "올림픽대로", sub: "← 반포 · 김포공항", green: true },
-      { t: 0.8, text: "반포대교", sub: "↑ 용산 · 서울역", green: true },
-    ],
-    features: [
-      { type: "boost", t: 0.12, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.37, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.6, lane: -0.35, span: 0.35, len: 8 },
-      { type: "boost", t: 0.87, lane: 0, span: 0.45, len: 8 },
-    ],
-  },
-  {
-    id: "bongcheon",
-    sky: 0xa8d0f2, ground: 0x7d9b5c, road: 0x3e4148, accent: 0xff8a3d,
-    name: "봉천동 아파트길",
-    en: "BONGCHEON HILLS",
-    level: "NORMAL",
-    desc: "남부순환로 → 서울대입구역 → 관악로 언덕 → 아파트 단지 골목",
-    width: 22,
-    grip: 1,
-    points: cityLoop([[0, 0, 2], [380, 10, 0], [395, -210, 12], [300, -265, 17, 30], [205, -205, 21, 30], [115, -265, 23, 30], [25, -205, 15, 30], [-25, -100, 7]], 36, 50),
-    cross: [0, 0.16, 0.3],
-    signs: [
-      { t: 0.06, text: "남부순환로", sub: "→ 서울대입구역 · 사당" },
-      { t: 0.33, text: "관악로", sub: "↓ 서울대 · 봉천동" },
-      { t: 0.62, text: "봉천로", sub: "← 아파트 단지" },
-    ],
-    features: [
-      { type: "boost", t: 0.1, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.4, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.82, lane: 0, span: 0.45, len: 8 },
-    ],
-  },
-  {
-    id: "dsr",
-    sky: 0x9fd0f5, ground: 0x7a9a68, road: 0x3d4047, accent: 0x1f5fb0,
-    name: "삼성 DSR타워",
-    en: "DSR TOWER",
-    level: "NORMAL",
-    desc: "삼성전자로 · 캠퍼스 순환도로 · DSR타워",
-    width: 24,
-    grip: 1,
-    points: cityLoop([[0, 0, 0], [430, 0, 0], [470, 70, 0, 30], [450, 260, 0], [230, 330, 0, 70], [20, 270, 0], [-30, 80, 0, 30]], 40),
-    cross: [0, 0.27],
-    tower: [235, 205],
-    signs: [
-      { t: 0.08, text: "삼성전자로", sub: "→ 동탄 · 기흥" },
-      { t: 0.45, text: "DSR타워", sub: "← 정문 · 연구동" },
-      { t: 0.75, text: "캠퍼스 순환도로", sub: "↓ 주차장" },
-    ],
-    features: [
-      { type: "boost", t: 0.1, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.38, lane: 0.3, span: 0.35, len: 8 },
-      { type: "boost", t: 0.66, lane: 0, span: 0.45, len: 8 },
-      { type: "boost", t: 0.9, lane: -0.3, span: 0.35, len: 8 },
-    ],
-  },
-];
-
+import { end, base, lift, bearing, props, moving, pads, jumps } from "./course.mjs?v=1.0.0";
+export const MAPS = [{ id: "home", name: "집 안 대탈출", en: "HOME SPLASH", level: "1,800 m", width: 20, grip: 1 }];
 export const ITEMS = {
   boost: { name: "부스터", icon: "🔥", color: "#ff8a2a", tip: "즉시 가속" },
   missile: { name: "미사일", icon: "🚀", color: "#ff4d5e", tip: "앞 카트 추적 · 공중으로 날림" },
@@ -180,169 +25,34 @@ export const wrap = (x, n) => ((x % n) + n) % n;
 export const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const smooth = (t) => t * t * (3 - 2 * t);
 
-export function makeTrack(id) {
-  const map = MAPS.find((x) => x.id === id) || MAPS[0],
-    p = map.points,
-    nodes = [];
-  let length = 0;
-  const controlS = [];
-  // centripetal Catmull-Rom (no cusps / self-loops), ~2.5 units per node
-  for (let i = 0; i < p.length; i++) {
-    const P0 = p[wrap(i - 1, p.length)],
-      P1 = p[i],
-      P2 = p[(i + 1) % p.length],
-      P3 = p[(i + 2) % p.length];
-    const k = (A, B) => Math.max(1e-4, Math.hypot(B[0] - A[0], B[1] - A[1]) ** 0.5);
-    const t0 = 0,
-      t1 = t0 + k(P0, P1),
-      t2 = t1 + k(P1, P2),
-      t3 = t2 + k(P2, P3);
-    const segLen = Math.hypot(P2[0] - P1[0], P2[1] - P1[1]);
-    const SEG = Math.max(10, Math.round(segLen / 2.5));
-    controlS.push(length);
-    for (let j = 0; j < SEG; j++) {
-      const u = j / SEG,
-        t = t1 + (t2 - t1) * u;
-      const v = (c) => {
-        const A1 = ((t1 - t) / (t1 - t0)) * P0[c] + ((t - t0) / (t1 - t0)) * P1[c];
-        const A2 = ((t2 - t) / (t2 - t1)) * P1[c] + ((t - t1) / (t2 - t1)) * P2[c];
-        const A3 = ((t3 - t) / (t3 - t2)) * P2[c] + ((t - t2) / (t3 - t2)) * P3[c];
-        const B1 = ((t2 - t) / (t2 - t0)) * A1 + ((t - t0) / (t2 - t0)) * A2;
-        const B2 = ((t3 - t) / (t3 - t1)) * A2 + ((t - t1) / (t3 - t1)) * A3;
-        return ((t2 - t) / (t2 - t1)) * B1 + ((t - t1) / (t2 - t1)) * B2;
-      };
-      const x = v(0),
-        z = v(1);
-      // elevation uses smooth (non-overshooting) interpolation between control heights
-      const y = (P1[2] || 0) + ((P2[2] || 0) - (P1[2] || 0)) * smooth(u);
-      if (nodes.length) length += Math.hypot(x - nodes.at(-1).x, z - nodes.at(-1).z);
-      nodes.push({ x, z, y, s: length });
-    }
-  }
-  length += Math.hypot(nodes[0].x - nodes.at(-1).x, nodes[0].z - nodes.at(-1).z);
-  for (let i = 0; i < nodes.length; i++) {
-    const a = nodes[wrap(i - 1, nodes.length)],
-      b = nodes[(i + 1) % nodes.length],
-      l = Math.hypot(b.x - a.x, b.z - a.z);
-    nodes[i].tx = (b.x - a.x) / l;
-    nodes[i].tz = (b.z - a.z) / l;
-  }
-  const features = (map.features || []).map((f, i) => {
-    const s0 = f.t * length;
-    return { ...f, id: i, s0, s1: s0 + f.len, g0: s0 + f.len, g1: s0 + f.len + (f.gap || 0) };
-  });
-  // grid for fast projection
-  const cell = 24,
-    grid = new Map();
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i],
-      key = `${Math.floor(n.x / cell)},${Math.floor(n.z / cell)}`;
-    if (!grid.has(key)) grid.set(key, []);
-    grid.get(key).push(i);
-  }
-  return { ...map, nodes, length, features, grid, cell, controlS };
+export function makeTrack() {
+  const features = [...pads.map(([s, x]) => [s, x, 8, 0.31]), ...jumps.map(([a]) => [a - 11, 0, 11, 1])].map(
+    ([s0, x, len, span], id) => ({ id, type: "boost", s0, s1: s0 + len, len, span, lane: x / 10 }),
+  );
+  return { ...MAPS[0], length: end, features };
 }
-
-function locate(track, s) {
-  s = wrap(s, track.length);
-  const ns = track.nodes;
-  let lo = 0,
-    hi = ns.length;
-  while (lo + 1 < hi) {
-    const m = (lo + hi) >> 1;
-    if (ns[m].s <= s) lo = m;
-    else hi = m;
-  }
-  const a = ns[lo],
-    b = ns[(lo + 1) % ns.length],
-    t = (s - a.s) / ((lo === ns.length - 1 ? track.length : b.s) - a.s);
-  return { a, b, t, s };
+export function at(T, s, lane = 0) {
+  return { x: lane, z: s, y: base(s) + lift(s), s, tx: 0, tz: 1 };
 }
-
-export function at(track, s, lane = 0) {
-  const { a, b, t, s: ws } = locate(track, s);
-  let tx = a.tx + (b.tx - a.tx) * t,
-    tz = a.tz + (b.tz - a.tz) * t;
-  const n = Math.hypot(tx, tz);
-  tx /= n;
-  tz /= n;
-  return { x: a.x + (b.x - a.x) * t + tz * lane, z: a.z + (b.z - a.z) * t - tx * lane, y: a.y + (b.y - a.y) * t, tx, tz, s: ws };
+export function project(T, x, z) {
+  return { ...at(T, z), lane: x, dist: Math.abs(x) };
 }
-
-/** in-range test for wrapped track distance s within [s0, s1) */
-export function inRange(track, s, s0, s1) {
-  const d = wrap(s - s0, track.length);
-  return d < s1 - s0;
-}
-
-/** surface under a point: { y, gap, ramp (0..1 along ramp), feature } */
-export function ground(track, s, lane = 0) {
-  const base = at(track, s).y;
-  for (const f of track.features) {
-    if (f.type === "jump") {
-      if (inRange(track, s, f.s0, f.s1)) {
-        const k = wrap(s - f.s0, track.length) / f.len;
-        return { y: base + f.h * k, gap: false, ramp: k, feature: f };
-      }
-      if (f.gap && inRange(track, s, f.g0, f.g1)) return { y: base, gap: true, ramp: 0, feature: f };
-    }
-  }
-  return { y: base, gap: false, ramp: 0, feature: null };
-}
-
-export function project(track, x, z) {
-  let best = Infinity,
-    out;
-  const ns = track.nodes;
-  const test = (i) => {
-    const a = ns[i],
-      b = ns[(i + 1) % ns.length],
-      dx = b.x - a.x,
-      dz = b.z - a.z,
-      t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1),
-      px = a.x + t * dx,
-      pz = a.z + t * dz,
-      dd = (x - px) ** 2 + (z - pz) ** 2;
-    if (dd < best) {
-      best = dd;
-      const l = Math.hypot(dx, dz);
-      out = {
-        x: px,
-        z: pz,
-        y: a.y + (b.y - a.y) * t,
-        tx: dx / l,
-        tz: dz / l,
-        s: wrap(a.s + t * l, track.length),
-        lane: ((x - px) * dz - (z - pz) * dx) / l,
-        dist: Math.sqrt(dd),
-        i,
-      };
-    }
-  };
-  // grid search (2 rings) then fallback to full scan
-  if (track.grid) {
-    const cx = Math.floor(x / track.cell),
-      cz = Math.floor(z / track.cell);
-    for (let ring = 1; ring <= 3 && best === Infinity; ring++)
-      for (let ix = cx - ring; ix <= cx + ring; ix++)
-        for (let iz = cz - ring; iz <= cz + ring; iz++) {
-          const list = track.grid.get(`${ix},${iz}`);
-          if (list) for (const i of list) (test(i), test(wrap(i - 1, ns.length)));
-        }
-    if (best !== Infinity && Math.sqrt(best) < track.cell * 1.5) return out;
-    best = Infinity;
-  }
-  for (let i = 0; i < ns.length; i++) test(i);
-  return out;
-}
-
+export const inRange = (T, s, a, b) => s >= a && s < b;
+export const ground = (T, s) => ({ y: base(s) + lift(s), gap: false });
 const empty = () => ({ gas: 0, brake: 0, steer: 0, drift: false, use: 0, use2: 0, swap: 0, reset: 0, ib: 0 });
 const BOT_NAMES = ["", "NEO", "MOMO", "BOLT", "LUNA", "JELLY", "KAI", "ROXY"];
 
-export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], count = 8, laps = 3, difficulty = "normal", seed = Date.now()) {
+export function createRace(
+  mapId,
+  humans = [{ id: "local", name: "PLAYER" }],
+  count = 8,
+  laps = 1,
+  difficulty = "normal",
+  seed = Date.now(),
+) {
   const track = makeTrack(mapId);
   count = clamp(Math.max(count, humans.length), 1, 8);
-  laps = clamp(laps, 1, 5);
+  laps = 1;
   let rand = seed >>> 0 || 1;
   const random = () => {
     rand = (Math.imul(rand, 1664525) + 1013904223) >>> 0;
@@ -353,11 +63,11 @@ export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], co
     const h = humans[i],
       row = Math.floor(i / 4),
       col = i % 4,
-      s = -7 - row * 9 - (col % 2) * 2.5,
-      lane = (col - 1.5) * W * 0.22 + (row % 2 ? W * 0.11 : 0),
+      s = -2 - row * 8 - (col % 2) * 3,
+      lane = [0, 5, -5, 9, -8, -3, 3, 8][i],
       p = at(track, s, lane),
       a = Math.atan2(p.tx, p.tz);
-    const model = h ? getKart(h.kart) : KARTS[(i + (seed >>> 0) % KARTS.length) % KARTS.length];
+    const model = h ? getKart(h.kart) : KARTS[(i + ((seed >>> 0) % KARTS.length)) % KARTS.length];
     return {
       kart: model.id,
       id: h?.id || `bot${i}`,
@@ -419,16 +129,7 @@ export function createRace(mapId, humans = [{ id: "local", name: "PLAYER" }], co
   });
   // item box rows (5 across), avoiding ramps / gaps / pads
   const boxes = [];
-  const rows = Math.max(5, Math.floor(track.length / 150));
-  for (let row = 0; row < rows; row++) {
-    let s = track.length * (0.09 + (0.84 * row) / Math.max(1, rows - 1));
-    for (let guard = 0; guard < 20; guard++) {
-      const clash =
-        inRange(track, s, track.length - 45, track.length + 30) ||
-        track.features.some((f) => f.type !== "ice" && inRange(track, s, f.s0 - 14, (f.gap ? f.g1 : f.s1) + 10));
-      if (!clash) break;
-      s += 8;
-    }
+  for (const s of [69, 217, 303, 382, 634, 722, 832, 995, 1099, 1210, 1280, 1360, 1470, 1530, 1684, 1768]) {
     for (let j = -2; j <= 2; j++) {
       const p = at(track, s, j * W * 0.17);
       boxes.push({ id: boxes.length, x: p.x, z: p.z, y: p.y, cd: 0 });
@@ -514,8 +215,7 @@ function hitEffect(r, type) {
     r.stun = Math.max(r.stun, 1.55 / recovery);
     r.spin = 1.55 / recovery;
     r.speed *= 0.25;
-    r.air = true;
-    r.vy = 10.5 / Math.sqrt(recovery);
+    r.launchTime = 0.68;
   } else if (type === "trap") {
     r.trap = 1.9 / recovery;
     r.stun = 0;
@@ -532,12 +232,40 @@ function hitEffect(r, type) {
 //   · receives its state ~30×/s and follows it smoothly (dead reckoning between packets),
 //   · keeps the world: item boxes, inventory, hazards, AI, laps, finish and ranking,
 //   · sends effects (hits, shield blocks, item self-effects) to the owner, who applies them.
-export const STATE_NUM = ["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed", "boost", "shield", "stun", "spin", "trap", "shrink", "ink", "magnet", "charge", "instant", "fall", "inv", "damage"];
+export const STATE_NUM = [
+  "x",
+  "z",
+  "y",
+  "vy",
+  "yaw",
+  "heading",
+  "s",
+  "progress",
+  "speed",
+  "boost",
+  "shield",
+  "stun",
+  "spin",
+  "trap",
+  "shrink",
+  "ink",
+  "magnet",
+  "charge",
+  "instant",
+  "fall",
+  "inv",
+  "damage",
+];
 const KINEMATIC = new Set(["x", "z", "y", "vy", "yaw", "heading", "s", "progress", "speed"]);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 /** compact state of an owned kart (sent by its owner) */
 export function stateOf(r) {
-  return [...STATE_NUM.map((k) => r3(r[k] || 0)), (r.air ? 1 : 0) | (r.drift ? 2 : 0) | (r.wrong ? 4 : 0), r.boostKind || "", r.magnetTarget || ""];
+  return [
+    ...STATE_NUM.map((k) => r3(r[k] || 0)),
+    (r.air ? 1 : 0) | (r.drift ? 2 : 0) | (r.wrong ? 4 : 0),
+    r.boostKind || "",
+    r.magnetTarget || "",
+  ];
 }
 /** host: a state packet arrived for a remote kart. lag = estimated one-way delay in seconds */
 export function remoteState(g, id, a, lag = 0.05) {
@@ -604,7 +332,8 @@ function remoteStep(g, r, dt) {
   const T = g.track;
   r.px = r.x;
   r.pz = r.z;
-  for (const k of ["boost", "shield", "stun", "spin", "shrink", "ink", "magnet", "inv", "instant", "trap"]) r[k] = Math.max(0, r[k] - dt);
+  for (const k of ["boost", "shield", "stun", "spin", "shrink", "ink", "magnet", "inv", "instant", "trap"])
+    r[k] = Math.max(0, r[k] - dt);
   if (r.boost === 0) r.boostKind = "";
   // item commands (inventory is the host's)
   const i = r.input;
@@ -628,14 +357,34 @@ function remoteStep(g, r, dt) {
     for (const k of STATE_NUM) if (!KINEMATIC.has(k) && !hold?.has(k)) r[k] = st[k];
     for (const k of ["drift", "wrong", "boostKind", "magnetTarget"]) if (!hold?.has(k)) r[k] = st[k];
     // dead-reckoning model: the owner's kart, advanced to "now"
-    const d = { x: st.x, z: st.z, y: st.y, vy: st.vy, yaw: st.yaw, heading: st.heading, progress: st.progress, speed: st.speed, air: st.air };
+    const d = {
+      x: st.x,
+      z: st.z,
+      y: st.y,
+      vy: st.vy,
+      yaw: st.yaw,
+      heading: st.heading,
+      progress: st.progress,
+      speed: st.speed,
+      air: st.air,
+    };
     advance(T, d, n.lag, st.trap > 0 || st.fall > 0);
     const far = Math.hypot(d.x - r.x, d.z - r.z) > 8 || Math.abs(d.y - r.y) > 6;
     r.dr = d;
     if (far || !r.netStarted) {
       const teleport = !r.netStarted || Math.hypot(d.x - r.x, d.z - r.z) > 25; // respawn / reset: not a path
       r.netStarted = true;
-      Object.assign(r, { x: d.x, z: d.z, y: d.y, vy: d.vy, yaw: d.yaw, heading: d.heading, progress: d.progress, speed: d.speed, air: d.air });
+      Object.assign(r, {
+        x: d.x,
+        z: d.z,
+        y: d.y,
+        vy: d.vy,
+        yaw: d.yaw,
+        heading: d.heading,
+        progress: d.progress,
+        speed: d.speed,
+        air: d.air,
+      });
       if (teleport) {
         r.px = r.x;
         r.pz = r.z;
@@ -682,11 +431,6 @@ function advance(T, d, dt, frozen) {
 /** laps, item boxes and finish line — shared by local and remote karts */
 function lapAndBoxes(g, r) {
   const T = g.track;
-  const lap = clamp(Math.floor(Math.max(0, r.progress) / T.length) + 1, 1, g.laps);
-  if (lap > r.lap) {
-    r.lap = lap;
-    emit(g, "lap", r, { lap, final: lap === g.laps });
-  }
   for (const b of g.boxes)
     if (b.cd === 0 && Math.abs(r.y - b.y) < 3.5 && near(r, b.x, b.z, 2.4)) {
       b.cd = 3;
@@ -732,14 +476,26 @@ function useItem(g, r, slot = 0) {
   } else if (it === "shield") {
     r.shield = 6.5;
     sendFx(g, r, { k: "shield", v: 6.5 }, ["shield"]);
-  }
-  else if (it === "banana" || it === "cloud") {
+  } else if (it === "banana" || it === "cloud") {
     const p = back(it === "cloud" ? 5 : 3.2),
       gy = ground(g.track, project(g.track, p.x, p.z).s).y;
     g.hazards.push({ id: ++g.seq, type: it, owner: r.id, x: p.x, z: p.z, y: gy, ttl: it === "cloud" ? 14 : 30, age: 0 });
   } else if (it === "waterbomb") {
     const p = at(g.track, r.s + 52, 0);
-    g.hazards.push({ id: ++g.seq, type: "waterbomb", owner: r.id, fromX: r.x, fromY: r.y + 1, fromZ: r.z, x: p.x, y: p.y, z: p.z, ttl: 1.05, dur: 1.05, age: 0 });
+    g.hazards.push({
+      id: ++g.seq,
+      type: "waterbomb",
+      owner: r.id,
+      fromX: r.x,
+      fromY: r.y + 1,
+      fromZ: r.z,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      ttl: 1.05,
+      dur: 1.05,
+      age: 0,
+    });
   } else if (it === "missile" || it === "waterfly") {
     const list = ahead(g, r, it === "missile" ? 150 : 1e9);
     const target = it === "waterfly" ? list[0] : list[0];
@@ -813,7 +569,7 @@ function bot(g, r, dt) {
   }
   for (const f of T.features)
     if (f.type === "boost") {
-      const d = wrap(f.s0 - r.s, T.length);
+      const d = f.s0 - r.s;
       if (d > 4 && d < 55 && r.skill > 0.88) r.laneTarget = laneOf(T, f);
     }
   r.lane += clamp(r.laneTarget - r.lane, -dt * 6, dt * 6);
@@ -896,7 +652,8 @@ function carContact(r, o) {
     [Math.cos(o.heading), -Math.sin(o.heading)],
   ];
   // half extents: [along own forward, along own right]
-  const ext = (fwd, rgt, hl, hw, ax) => Math.abs(ax[0] * fwd[0] + ax[1] * fwd[1]) * hl + Math.abs(ax[0] * rgt[0] + ax[1] * rgt[1]) * hw;
+  const ext = (fwd, rgt, hl, hw, ax) =>
+    Math.abs(ax[0] * fwd[0] + ax[1] * fwd[1]) * hl + Math.abs(ax[0] * rgt[0] + ax[1] * rgt[1]) * hw;
   let best = null;
   for (const ax of A) {
     const sep = dx * ax[0] + dz * ax[1];
@@ -941,7 +698,8 @@ export function step(g, dt) {
   for (const r of g.racers) {
     if (r.ghost) continue; // another player's kart shown on an owner's device: moved by the network, not here
     if (r.finish !== null) {
-      r.speed = Math.max(0, r.speed - dt * 14);
+      r.speed = Math.max(0, r.speed - dt * 48);
+      r.heading = 0;
       r.x += Math.sin(r.heading) * r.speed * dt;
       r.z += Math.cos(r.heading) * r.speed * dt;
       continue;
@@ -1046,7 +804,11 @@ export function step(g, dt) {
       const drag = dt * (2 + Math.abs(r.speed) * 0.08);
       r.speed = Math.sign(r.speed) * Math.max(0, Math.abs(r.speed) - drag);
     } else {
-      const acc = gas * (r.boost > 0 || r.magnet > 0 ? KART.boostAccel * spec.accel : KART.accel * spec.accel * (1 - (r.speed / max) * 0.55)) - brake * KART.brake - (r.drift ? 1.6 : 0) - 0.8;
+      const acc =
+        gas * (r.boost > 0 || r.magnet > 0 ? KART.boostAccel * spec.accel : KART.accel * spec.accel * (1 - (r.speed / max) * 0.55)) -
+        brake * KART.brake -
+        (r.drift ? 1.6 : 0) -
+        0.8;
       r.speed = clamp(r.speed + dt * acc, KART.reverse, Math.max(max, r.speed - dt * 22));
       if (r.speed > max) r.speed = Math.max(max, r.speed - dt * 22);
     }
@@ -1054,9 +816,14 @@ export function step(g, dt) {
     // ---- steering ----
     const steer = locked ? 0 : i.steer * (r.speed < 0 ? -1 : 1);
     const turnRate = (r.drift ? 2.45 : 1.85) * clamp(Math.abs(r.speed) / 9, 0, 1) * (r.air ? 0.35 : 1) * spec.handling;
-    r.yaw += steer * turnRate * dt;
+    const wet = r.s > 130 && r.s < 440;
+    const bend = (bearing(r.s + 1) - bearing(r.s)) * r.speed;
+    r.yaw += (steer * turnRate - bend * 0.53 + (wet ? Math.sin(r.s * 0.081) * 0.48 : 0)) * dt;
+    r.yaw = clamp(r.yaw * Math.exp(-dt * (r.drift ? 1.6 : 3.7)), -1, 1);
+    if (wet && !locked && !i.brake) r.speed = Math.max(r.speed, 21);
+    if (r.air && !locked) r.speed = Math.max(24, r.speed);
     // surface grip (map + ice zones)
-    let grip = T.grip;
+    let grip = r.s < r.slipEnd ? 0.26 : wet ? 0.68 : T.grip;
     for (const f of T.features) if (f.type === "ice" && inRange(T, r.s, f.s0, f.s1)) grip *= 0.65;
     const follow = r.air ? 0.4 : r.drift ? 2.6 * (0.6 + grip * 0.4) : 11 * grip * grip;
     r.heading += angleDiff(r.yaw, r.heading) * Math.min(1, follow * dt);
@@ -1098,7 +865,7 @@ export function step(g, dt) {
       if (r.wallCd === 0 && impact > 0.12) {
         // a straight hit at full speed ≈ +19 damage, a light scrape ≈ +1; heavier cars are sturdier
         addDamage(r, (impact ** 1.5 * Math.abs(r.speed) * 0.55) / Math.sqrt(spec.mass));
-        r.speed *= 1 - clamp(impact * 0.7 / Math.sqrt(spec.mass), 0.05, 0.6);
+        r.speed *= 1 - clamp((impact * 0.7) / Math.sqrt(spec.mass), 0.05, 0.6);
         r.wallCd = 0.35;
         emit(g, "wall", r, { x: r.x, y: r.y, z: r.z, power: impact });
       }
@@ -1106,50 +873,36 @@ export function step(g, dt) {
       r.yaw += angleDiff(tang, r.yaw) * Math.min(1, dt * 3);
       p = project(T, r.x, r.z);
     }
-    // ---- progress & lap ----
-    const delta = wrap(p.s - r.s + T.length / 2, T.length) - T.length / 2;
-    if (Math.abs(delta) < Math.max(10, Math.abs(r.speed) * dt * 4)) r.progress += delta;
-    r.s = p.s;
-    // wrong way
-    const tangent = Math.atan2(p.tx, p.tz);
-    r.wrongT = Math.abs(angleDiff(r.heading, tangent)) > 1.95 && r.speed > 2 ? r.wrongT + dt : Math.max(0, r.wrongT - dt * 2);
-    r.wrong = r.wrongT > 0.7;
-    // ---- vertical: ramps, gaps, air ----
-    const gr = ground(T, r.s, p.lane);
-    if (r.air) {
-      r.vy -= G * dt;
-      r.y += r.vy * dt;
-      if (gr.gap) {
-        if (r.y < gr.y - 3.5) {
-          r.fall = 1.15;
-          r.fallFeature = gr.feature;
-          r.drift = false;
-          emit(g, "fall", r, { x: r.x, y: r.y, z: r.z });
+    const old = r.s;
+    r.s = r.progress = r.z = Math.max(-20, r.z);
+    if (old < 135 && r.s >= 135) emit(g, "dive", r, { x: r.x, z: r.s });
+    const airborne = jumps.some(([a, b]) => r.s > a && r.s < b);
+    if (airborne !== r.air) emit(g, airborne ? "jump" : "land", r, { x: r.x, y: r.y, z: r.z, power: 12, speed: r.speed });
+    r.air = airborne;
+    r.launchTime = Math.max(0, (r.launchTime || 0) - dt);
+    const y = base(r.s) + lift(r.s) + 10 * r.launchTime * (0.68 - r.launchTime);
+    r.vy = (y - r.y) / dt;
+    r.y = y;
+    for (const [s, x, w, k] of props)
+      if (old < s && r.s >= s && Math.abs(r.x - moving(k, x, g.time)) < w + 1) {
+        emit(g, "surface", r, { kind: k });
+        if (k === "cookie") {
+          r.boost = 1.5;
+          r.boostKind = "pad";
+        } else if (r.shield <= 0 && r.inv <= 0) {
+          if (["soap", "milk", "eddy"].includes(k)) {
+            r.slipEnd = s + 33;
+            r.heading += r.x > 0 ? -0.55 : 0.55;
+          } else {
+            r.speed *= k === "flour" || k === "rug" ? 0.63 : 0.4;
+            r.boost = 0;
+            r.spin = 0.48;
+            r.stun = 0.25;
+            addDamage(r, 3);
+          }
         }
-      } else if (r.y <= gr.y) {
-        const impact = -r.vy;
-        r.y = gr.y;
-        r.vy = 0;
-        r.air = false;
-        if (impact > 6) emit(g, "land", r, { x: r.x, y: r.y, z: r.z, power: impact });
+        emit(g, k === "cookie" ? "pad" : "wall", r, { x: r.x, y, z: s, power: 0.55 });
       }
-    } else {
-      if (r.onRamp && (!gr.feature || gr.gap) && r.speed > 2) {
-        // launch at the ramp lip
-        r.air = true;
-        r.vy = 4.5 + r.speed * 0.25;
-        emit(g, "jump", r, { x: r.x, y: r.y, z: r.z, speed: r.speed });
-      } else if (gr.gap) {
-        r.air = true; // drove off an edge
-        r.vy = 0;
-      } else {
-        const prev = r.y;
-        r.y = gr.y;
-        r.vy = (r.y - prev) / Math.max(dt, 1e-3);
-      }
-      r.onRamp = !!gr.feature && gr.feature.type === "jump" && !gr.gap;
-    }
-    if (r.air) r.onRamp = false;
     // ---- dash panels ----
     if (!r.air && r.padCd === 0)
       for (const f of T.features)
@@ -1216,7 +969,9 @@ export function step(g, dt) {
     h.ttl -= dt;
     h.age += dt;
     if (h.type === "banana" && h.age > 0.35) {
-      const r = g.racers.find((r) => alive(r) && !r.air && (r.id !== h.owner || h.age > 1.2) && Math.abs(r.y - h.y) < 2 && near(r, h.x, h.z, 1.9));
+      const r = g.racers.find(
+        (r) => alive(r) && !r.air && (r.id !== h.owner || h.age > 1.2) && Math.abs(r.y - h.y) < 2 && near(r, h.x, h.z, 1.9),
+      );
       if (r) {
         hit(g, r, "spin", { id: h.owner });
         h.ttl = 0;
@@ -1231,11 +986,13 @@ export function step(g, dt) {
     } else if (h.type === "waterbomb") {
       if (h.ttl <= 0) {
         emit(g, "burst", null, { x: h.x, y: h.y, z: h.z, owner: h.owner });
-        for (const r of g.racers) if (alive(r) && r.id !== h.owner && Math.hypot(r.x - h.x, r.z - h.z) < 7.5) hit(g, r, "trap", { id: h.owner });
+        for (const r of g.racers)
+          if (alive(r) && r.id !== h.owner && Math.hypot(r.x - h.x, r.z - h.z) < 7.5) hit(g, r, "trap", { id: h.owner });
         g.hazards.push({ id: ++g.seq, type: "splash", owner: h.owner, x: h.x, y: h.y, z: h.z, ttl: 0.55, age: 0 });
       }
     } else if (h.type === "splash") {
-      for (const r of g.racers) if (alive(r) && r.id !== h.owner && r.trap <= 0 && Math.hypot(r.x - h.x, r.z - h.z) < 7.5) hit(g, r, "trap", { id: h.owner });
+      for (const r of g.racers)
+        if (alive(r) && r.id !== h.owner && r.trap <= 0 && Math.hypot(r.x - h.x, r.z - h.z) < 7.5) hit(g, r, "trap", { id: h.owner });
     } else if (h.type === "missile" || h.type === "waterfly") {
       const target = g.racers.find((r) => r.id === h.target && alive(r));
       if (target) {
@@ -1253,7 +1010,12 @@ export function step(g, dt) {
         h.y += (ty - h.y) * Math.min(1, dt * 6);
         if (d < 2.3) {
           hit(g, target, h.type === "missile" ? "launch" : "trap", { id: h.owner });
-          emit(g, h.type === "missile" ? "boom" : "burst", null, { x: target.x, y: target.y, z: target.z, small: h.type === "waterfly" });
+          emit(g, h.type === "missile" ? "boom" : "burst", null, {
+            x: target.x,
+            y: target.y,
+            z: target.z,
+            small: h.type === "waterfly",
+          });
           h.ttl = 0;
         }
       } else {
@@ -1275,10 +1037,17 @@ export function step(g, dt) {
   g.hazards = g.hazards.filter((h) => h.ttl > 0);
   // ---- ranking ----
   const sorted = [...g.racers].sort((a, b) =>
-    a.finish !== null && b.finish !== null ? a.finish - b.finish : a.finish !== null ? -1 : b.finish !== null ? 1 : b.progress - a.progress,
+    a.finish !== null && b.finish !== null
+      ? a.finish - b.finish
+      : a.finish !== null
+        ? -1
+        : b.finish !== null
+          ? 1
+          : b.progress - a.progress,
   );
   sorted.forEach((r, i) => (r.rank = i + 1));
-  if (g.racers.every((r) => r.finish !== null) || (g.finishDeadline !== null && g.time >= g.finishDeadline) || g.time > 600) g.phase = "results";
+  if (g.racers.every((r) => r.finish !== null) || (g.finishDeadline !== null && g.time >= g.finishDeadline) || g.time > 600)
+    g.phase = "results";
 }
 
 // rank-based item table (KartRider style: leaders get defensive items, trailing karts get attack/speed items)
@@ -1310,7 +1079,33 @@ export function snapshot(g) {
     hazards: g.hazards,
     events: g.events,
     racers: g.racers.map(
-      ({ input, last, aiClock, holdT, skill, lane, laneTarget, laneClock, wallCd, gasPrev, steerPrev, startDone, startPending, pendingIB, fallFeature, wrongT, onRamp, net, dr, netStarted, holdUntil, holdKeys, px, pz, ...r }) => r,
+      ({
+        input,
+        last,
+        aiClock,
+        holdT,
+        skill,
+        lane,
+        laneTarget,
+        laneClock,
+        wallCd,
+        gasPrev,
+        steerPrev,
+        startDone,
+        startPending,
+        pendingIB,
+        fallFeature,
+        wrongT,
+        onRamp,
+        net,
+        dr,
+        netStarted,
+        holdUntil,
+        holdKeys,
+        px,
+        pz,
+        ...r
+      }) => r,
     ),
   };
 }

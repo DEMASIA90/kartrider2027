@@ -110,9 +110,9 @@ const server = http.createServer(async (req, res) => {
           r = {
             code: c,
             host: null,
-            map: MAPS.some((m) => m.id === b.map) ? b.map : "garden",
+            map: MAPS.some((m) => m.id === b.map) ? b.map : "home",
             count: clamp(Math.trunc(Number(b.count) || 8), 2, 8),
-            laps: clamp(Math.trunc(Number(b.laps) || 3), 1, 5),
+            laps: 1,
             difficulty: ["easy", "normal", "hard"].includes(b.difficulty) ? b.difficulty : "normal",
             players: new Map(),
             game: null,
@@ -211,4 +211,4 @@ setInterval(() => {
     }
   }
 }, 1000 / 30);
-server.listen(port, "0.0.0.0", () => console.log(`TURBO KART | http://localhost:${port} | LAN: http://<PC-IP>:${port}`));
+server.listen(port, "0.0.0.0", () => console.log(`PENGU DASH | http://localhost:${port} | LAN: http://<PC-IP>:${port}`));
