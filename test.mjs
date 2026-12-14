@@ -74,7 +74,7 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
 
 // 5) v0.13: city map geometry, drift gauge → booster, 순간부스터 button, car-box collisions
 {
-  assert.equal(MAPS.length,1)
+  assert.equal(MAPS.length,2)
   const race=createRace('home',[],8,5)
   assert.equal(race.laps,1)
   assert.equal(at(race.track,1800).z,1800)
@@ -164,16 +164,16 @@ console.log("Item keys 1/2, boost, shield, missile, banana: PASS");
   assert.ok(it.racers[0].damage > 0 && it.racers[0].damage <= 3, "item hit = small damage: " + it.racers[0].damage);
   console.log("Open course, gauge → booster, 순간부스터 button, car-box collisions, damage: PASS");
   {
-    // v0.15 points: top 3 only, and only when 2+ people raced (AI don't count)
+    // v0.15 points: top 3 only, and only when one or more people raced (AI don't count)
     const acc = await import("./public/account.mjs");
-    assert.equal(acc.podiumPoints(1, 1, true), 0, "solo AI race gives no points");
+    assert.equal(acc.podiumPoints(1, 1, true), 3, "solo win gives 3 points");
     assert.deepEqual([1, 2, 3, 4].map((r) => acc.podiumPoints(r, 2, true)), [3, 2, 1, 0]);
     assert.equal(acc.podiumPoints(1, 3, false), 0, "time-out gives no points");
     const rec = acc.nextRecord({ points: 5, games: 3, w1: 1, w2: 0, w3: 2 }, "RACER", 3, 1);
     assert.deepEqual([rec.points, rec.games, rec.w1, rec.w2, rec.w3], [6, 4, 1, 0, 3]);
     const none = acc.nextRecord(rec, "RACER", 5, 0);
     assert.deepEqual([none.points, none.games, none.w3], [6, 5, 3]);
-    console.log("Account points (top 3, 2+ players): PASS");
+    console.log("Account points (top 3, all player counts): PASS");
   }
 }
 
@@ -396,14 +396,57 @@ function enter(z,x){
  step(g,1/60)
  return {r,g}
 }
-assert.ok(enter(1023,-2).r.slipEnd>1023)
+assert.ok(enter(1023,-8).r.slipEnd>1023)
 assert.ok(!enter(1023,8).r.slipEnd)
 assert.ok(enter(1047,4).r.boost>1)
-assert.ok(enter(981,4).r.speed<21)
-assert.ok(enter(1069,-6).r.stun>0)
+assert.ok(enter(981,4).r.speed>21)
+assert.ok(enter(1069,-8).r.stun>0)
 assert.ok(enter(1069,6).r.stun===0)
 assert.ok(enter(90,0).r.air)
 assert.ok(!enter(130,0).r.air)
 assert.equal(enter(1800,0).g.phase,'results')
 assert.equal(enter(1799,0).g.phase,'racing')
 console.log('Milk, cookie, flour, cat paw, jumps, single finish: PASS')
+
+// All player counts use the same persistent standings, including a single player.
+// Mock the Firebase REST API so the test never writes to a live account.
+{
+ const {createAccount,podiumPoints}=await import('./public/account.mjs')
+ const api=createAccount({config:{apiKey:'mock',authDomain:'unit.invalid'},dbURL:'https://unit.invalid'})
+ api.state.user={uid:'p1',getIdToken:async()=>'test'}
+ const savedFetch=globalThis.fetch
+ let row=null
+ try{
+  globalThis.fetch=async(url,init={})=>{
+   assert.ok(url.startsWith('https://unit.invalid/users'))
+   if(init.method==='PUT')row=JSON.parse(init.body)
+   return {ok:true,json:async()=>init.method?row:{p1:row}}
+  }
+  for(let humans=1;humans<=8;humans++){
+   assert.deepEqual([1,2,3,4].map(rank=>podiumPoints(rank,humans,true)),[3,2,1,0])
+   const res=await api.award({rank:1,humans,finished:true,name:'Snow'})
+   assert.equal(res.saved,true)
+   assert.equal(res.total,humans*3)
+  }
+  await api.award({rank:1,humans:1,finished:false,name:'Snow'})
+  const [record]=await api.leaderboard()
+  assert.equal(record.points,24);assert.equal(record.w1,8)
+ }finally{globalThis.fetch=savedFetch}
+ console.log("Mock account awards for 1–8 participants, cumulative rank and DNF: PASS")
+}
+{
+ const home=makeTrack('home'),snow=makeTrack('snow')
+ assert.equal(snow.length,2520);assert.equal(home.length,1800)
+ assert.ok(home.route.props.filter(v=>v[3]!=="cookie").every(v=>Math.abs(v[1])>v[2]+2))
+ assert.equal(snow.route.props.length,0)
+ for(const id of ['snow','home']){
+ const solo=createRace(id,[{id:'p',name:'P'}],1,1,'normal',123)
+ setInput(solo,'p',{gas:1})
+ for(let i=0;i<9000&&solo.phase!=='results';i++)step(solo,1/60)
+ assert.equal(solo.winner,"p")
+ assert.ok(solo.racers[0].finish>0)
+ assert.equal(solo.racers[0].rank,1)
+ assert.equal(solo.events.filter(e=>e.type==='finish').length,1)
+ console.log(id,'solo finish',solo.racers[0].finish)
+ }
+}
