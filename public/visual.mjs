@@ -1,6 +1,6 @@
 import * as T from "./vendor/three.module.min.js";
-import { base, lift, bearing, props, pads, jumps, moving, sat } from "./course.mjs?v=1.0.0";
-import { ITEMS } from "./core.mjs?v=1.0.0";
+import { course, moving, sat } from "./course.mjs?v=1.1.0";
+import { ITEMS } from "./core.mjs?v=1.1.0";
 export const hex = (n) => "#" + Number(n).toString(16).padStart(6, "0");
 export const roundedPath = (c, ...v) => c.roundRect(...v);
 let locations = [];
@@ -12,10 +12,10 @@ export function drawMap(canvas, Tk, rs, id) {
   c.clearRect(0, 0, canvas.width, canvas.height);
   c.save();
   c.scale(canvas.width / 240, canvas.height / 180);
-  const p = (s) => [25 + 190 * sat(s / 1800), 92 + 26 * Math.sin(s * 0.007)];
+  const p = (s) => [25 + 190 * sat(s / Tk.length), 92 + 26 * Math.sin(s * 0.007)];
   c.lineCap = "round";
   c.beginPath();
-  for (let i = 0; i <= 1800; i += 10) c.lineTo(...p(i));
+  for (let i = 0; i <= Tk.length; i += 10) c.lineTo(...p(i));
   c.lineWidth = 15;
   c.strokeStyle = "#092642bb";
   c.stroke();
@@ -48,22 +48,6 @@ function tex(w, h, draw) {
   m.wrapS = m.wrapT = T.RepeatWrapping;
   m.anisotropy = 4;
   return m;
-}
-const path = [V()];
-for (let s = 1; s <= 2000; s++)
-  path.push(
-    path
-      .at(-1)
-      .clone()
-      .add(V(Math.sin(bearing(s)), 0, Math.cos(bearing(s)))),
-  );
-function pos(s, x = 0, y = 0) {
-  let i = Math.max(0, Math.min(1999, Math.floor(s))),
-    a = bearing(s);
-  return path[i]
-    .clone()
-    .lerp(path[i + 1], s - i)
-    .add(V(x * Math.cos(a), base(s) + y, -x * Math.sin(a)));
 }
 const cube = new T.BoxGeometry(),
   sphere = new T.SphereGeometry(1, 28, 18),
@@ -253,13 +237,44 @@ export async function createVisual(host, quality) {
   world.fog = new T.Fog(0xf9f3ec, 70, 222);
   world.background = new T.Color();
   const { wood, tile, fabric, linen } = finishTextures();
+  let snow = false,
+    route = course("home"),
+    { base, lift, bearing, props, pads, jumps } = route;
+  const paths = {};
+  let path = (paths.home = pathFor(route));
+  function selectRoute(nyc) {
+    snow = nyc;
+    const id = snow ? "snow" : "home";
+    route = course(id);
+    ({ base, lift, bearing, pads, jumps } = route);
+    path = paths[id] ??= pathFor(route);
+  }
+  function pathFor({ bearing, end }) {
+    const path = [V()];
+    for (let s = 1; s <= end + 300; s++)
+      path.push(
+        path
+          .at(-1)
+          .clone()
+          .add(V(Math.sin(bearing(s)), 0, Math.cos(bearing(s)))),
+      );
+    return path;
+  }
+  function pos(s, x = 0, y = 0) {
+    let i = Math.max(0, Math.min(path.length - 2, Math.floor(s))),
+      a = bearing(s);
+    return path[i]
+      .clone()
+      .lerp(path[i + 1], s - i)
+      .add(V(x * Math.cos(a), base(s) + y, -x * Math.sin(a)));
+  }
   const sets = [],
     motions = [];
   function group(s, x = 0, y = 0, range = 0) {
     const g = new T.Group();
     g.position.copy(pos(s, x, y));
     g.rotation.y = bearing(s);
-    sets.push({ g, s, range });
+    sets.push({ g, s, range, snow });
     world.add(g);
     return g;
   }
@@ -677,10 +692,23 @@ export async function createVisual(host, quality) {
     }
   });
   const ap = flat(white, arrows);
-  for (let [s, x] of pads) strip(s, s + 8, 6.2, ap, x, 0.14);
-  for (let [a] of jumps) {
-    strip(a - 11, a, 19, ap, 0, (s) => lift(s) + 0.17);
-    for (let j of [-1, 1]) strip(a - 11, a, 1, amber, j * 9.5, (s) => lift(s) + 0.23);
+  function markCourse() {
+    for (let [s, x] of pads) strip(s, s + 8, 6.2, ap, x, 0.14);
+    for (let [a] of jumps) {
+      strip(a - 11, a, 19, ap, 0, (s) => lift(s) + 0.17);
+      for (let j of [-1, 1]) strip(a - 11, a, 1, amber, j * 9.5, (s) => lift(s) + 0.23);
+    }
+  }
+  markCourse();
+  let winter;
+  function change(id) {
+    selectRoute(id === "snow");
+    if (snow && !winter) {
+      winter = buildWinter({ group, strip, pos, world, wood, tile, tap, basin });
+      markCourse();
+      for (const o of sets) if (o.snow) o.g.traverse(cast);
+    }
+    if (winter) winter.setVisible(snow);
   }
   const racers = new Map(),
     boxes = [],
@@ -748,17 +776,19 @@ export async function createVisual(host, quality) {
     let s = menu ? 8 : me.z,
       x = menu ? 0 : me.x,
       t = menu ? performance.now() / 1000 : game.time;
-    const wet = s >= 135 && s < 440,
-      pit = s >= 440 && s < 670,
-      inside = s >= 670 && s < 880;
-    for (let a of sets) a.g.visible = a.s < s + 205 && a.s + a.range > s - 36;
-    bath.visible = s < 135;
-    wc.visible = s < 135;
-    for (let a of sets) if (a.s === 114) a.g.visible = wet;
-    wall.visible = s > 310 && s < 710;
-    kitchen.visible = s > 730 && s < 1200;
-    for (let f of motions) f(t);
-    tunnelMats.forEach((m) => (m.uniforms.time.value = t));
+    const wet = !snow && s >= 135 && s < 440,
+      pit = !snow && s >= 440 && s < 670,
+      inside = snow ? s >= 358 && s < 580 : s >= 670 && s < 880;
+    for (let a of sets) a.g.visible = a.snow === snow && a.s < s + (snow ? 310 : 205) && a.s + a.range > s - 45;
+    if (!snow) {
+      bath.visible = s < 135;
+      wc.visible = s < 135;
+      for (let a of sets) if (a.s === 114) a.g.visible = wet;
+      wall.visible = s > 310 && s < 710;
+      kitchen.visible = s > 730 && s < 1200;
+      for (let f of motions) f(t);
+      tunnelMats.forEach((m) => (m.uniforms.time.value = t));
+    }
     const fog = world.fog;
     fog.color.set(wet ? 0x1d8fc1 : pit ? 0x241725 : inside ? 0x776651 : s < 135 ? 0xc5d8ea : 0xffedce);
     world.background.copy(fog.color);
@@ -795,6 +825,12 @@ export async function createVisual(host, quality) {
     light.position.copy(pos(s + 6, Math.sin(t * 2) * 7, 8));
     light.color.set(wet ? 0x28faff : pit ? 0xff995d : 0xffefd6);
     light.intensity = pit ? 490 : wet ? 270 : 60;
+    if (snow) winter.frame({ s, t, x, cam, hemi, sun, light, fog, quality, menu, me });
+    else {
+      sun.color.set(0xfff1d6);
+      hemi.color.set(0xeaf7ff);
+      hemi.groundColor.set(0xffd4c1);
+    }
     for (let a of racers.values()) a.g.visible = false;
     for (let r of game.racers) {
       if (menu && r !== me) continue;
@@ -836,7 +872,7 @@ export async function createVisual(host, quality) {
     }
     for (let [i, g] of boxes.entries()) {
       let b = locations[i];
-      g.visible = !!b && !menu && game.boxes[i]?.cd === 0 && b.z > s - 10 && b.z < s + 119;
+      g.visible = !!b && !menu && game.boxes[i]?.cd === 0 && b.z > s - 2 && b.z < s + 119;
       if (g.visible) {
         g.position.copy(pos(b.z, b.x, 1.57 + 0.24 * Math.sin(t * 4 + i)));
         g.rotation.y = bearing(b.z) + 0.32 * Math.sin(3 * t);
@@ -859,7 +895,7 @@ export async function createVisual(host, quality) {
       }
     });
     bubbles.forEach((o, i) => {
-      o.visible = wet || Math.abs(s - 135) < 6 || Math.abs(s - 885) < 6;
+      o.visible = snow ? Math.abs(s - 358) < 10 : wet || Math.abs(s - 135) < 6 || Math.abs(s - 885) < 6;
       if (o.visible) o.position.copy(pos(s - 7 + ((i * 13) % 60), Math.sin(i * 41) * 12, ((i * 13.3 + t * 5) % 22) - 2));
     });
     portal.visible = me.boost > 0 && !menu;
@@ -875,19 +911,28 @@ export async function createVisual(host, quality) {
     } else {
       let back = portrait ? 16 : 13,
         high = portrait ? 8 : 6.7;
-      if (s > 68 && s < 137) high += 6 * Math.sin((pi * (s - 68)) / 69);
-      if (s > 882 && s < 945) high += 6 * Math.sin((pi * (s - 882)) / 63);
+      if (!snow && s > 68 && s < 137) high += 6 * Math.sin((pi * (s - 68)) / 69);
+      if (!snow && s > 882 && s < 945) high += 6 * Math.sin((pi * (s - 882)) / 63);
+      if (snow) {
+        back = portrait ? 18 : 15;
+        high = portrait ? 8.6 : 7.4;
+        if (s > 295 && s < 358) high += 8 * Math.sin((pi * (s - 295)) / 63);
+        if (s >= 358 && s < 580) high = 6;
+      }
       let h = lift(s);
       cam.position.copy(pos(s - back, x * 0.76, high + h * 0.68));
       cam.lookAt(pos(s + 7, x * 0.78, 1.2 + h * 0.69));
       cam.rotateZ(0.034 * Math.sin(s * 0.09) * (wet ? 2 : 0) - me.yaw * 0.052);
     }
+    if (snow) winter.sky.position.copy(cam.position);
+    cam.far = snow ? 610 : 265;
     cam.updateProjectionMatrix();
     R.render(world, cam);
   }
   return {
     kind: "3D",
-    build() {
+    build(track) {
+      change(track.id);
       for (let a of racers.values()) {
         world.remove(a.g);
         a.g.traverse((o) => {
@@ -908,6 +953,681 @@ export async function createVisual(host, quality) {
     setRenderScale(v) {
       scale = Math.max(0.6, Math.min(1, v));
       lastW = 0;
+    },
+  };
+}
+
+// Snowline NYC. Static geometry is streamed by distance. All scenery is outside the driving envelope.
+function buildWinter({ group, strip, pos, world, wood, tile, tap, basin }) {
+  const snow = gloss(0xf4f8ff, 0, 0.83),
+    coal = 0x273349,
+    cream = 0xffe1b9,
+    mint = gloss(0x8bcebd, 0.08, 0.32);
+  const sky = mesh(
+    world,
+    new T.SphereGeometry(520, 40, 20),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: { night: { value: 0 } },
+      vertexShader: `varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec3 v;uniform float night;
+ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ vec4 a=fract(sin(dot(i,vec2(13.71,75.41))+vec4(0.,13.71,75.41,89.12))*1537.);
+ return mix(mix(a.x,a.y,f.x),mix(a.z,a.w,f.x),f.y);}
+ void main(){vec3 d=normalize(v);float h=max(0.,d.y);
+ vec2 p=d.xz/(.08+h)*1.8;float w=noise(p)*.56+noise(2.7*p)*.28+noise(7.*p)*.16;
+ vec3 col=mix(vec3(.93,.96,1.),vec3(.05,.36,.73),smoothstep(.0,.56,h));
+ col=mix(col,vec3(1.),.74*smoothstep(.58,.78,w));
+ col+=vec3(.4,.3,.2)*pow(max(dot(d,normalize(vec3(-.6,.35,1.))),0.),22.);
+ gl_FragColor=vec4(mix(col,mix(vec3(.69,.35,.46),vec3(.028,.058,.18),smoothstep(0.,.46,h)),night),1.);}`,
+    }),
+    0,
+    0,
+    0,
+  );
+  sky.renderOrder = -10;
+  const specks = new T.BufferGeometry(),
+    flakes = new Float32Array(1200 * 3);
+  for (let i = 0; i < flakes.length; i += 3) {
+    flakes[i] = rnd() * 104 - 52;
+    flakes[i + 1] = rnd() * 54 - 10;
+    flakes[i + 2] = rnd() * 108 - 20;
+  }
+  specks.setAttribute("position", new T.BufferAttribute(flakes, 3));
+  const flurry = put(
+    world,
+    new T.Points(specks, new T.PointsMaterial({ color: white, transparent: true, opacity: 0.84, size: 0.115, depthWrite: false })),
+  );
+  const noise = (c, w, h, n, alpha) => {
+    for (let i = 0; i < n; i++) {
+      c.fillStyle = rnd() < 0.5 ? "rgba(20,30,45," + alpha + ")" : "rgba(255,255,255," + alpha + ")";
+      c.fillRect(w * rnd(), h * rnd(), 1 + rnd() * 3, 1 + rnd() * 2);
+    }
+  };
+  function wallMap(col, glass = false, night = false) {
+    return tex(512, 768, (c, w, h) => {
+      c.fillStyle = col;
+      c.fillRect(0, 0, w, h);
+      if (!glass) {
+        for (let i = 0; i < 96; i++)
+          for (let j = -1; j < 22; j++) {
+            c.fillStyle = "rgba(47,22,16," + rnd() * 0.27 + ")";
+            c.fillRect(j * 24 + 12 * (i % 2), i * 8, 23, 7);
+          }
+        noise(c, w, h, 13000, 0.13);
+      }
+      const X = glass ? 16 : 5,
+        Y = glass ? 26 : 8,
+        dx = w / X,
+        dy = h / Y;
+      for (let i = 0; i < X; i++)
+        for (let j = 0; j < Y; j++) {
+          let a = (i + 0.5) * dx,
+            b = (j + 0.5) * dy,
+            u = dx * (glass ? 0.9 : 0.48),
+            v = dy * (glass ? 0.82 : 0.63);
+          c.save();
+          c.translate(a, b);
+          if (!glass) {
+            c.fillStyle = "#432e29";
+            c.fillRect(-u / 2 - 5, -v / 2 - 6, u + 10, v + 12);
+            c.fillStyle = "#d2cdc7";
+            c.fillRect(-u / 2 - 3, -v / 2 - 3, u + 6, v + 6);
+          }
+          let grad = c.createLinearGradient(0, -v / 2, 0, v / 2),
+            lit = rnd() < (night ? 0.38 : 0.07);
+          grad.addColorStop(0, lit ? "#fff6c3" : night ? "#374468" : glass ? "#a8c9e0" : "#86a3bb");
+          grad.addColorStop(1, lit ? "#f7a35d" : night ? "#101832" : "#203144");
+          c.fillStyle = grad;
+          c.fillRect(-u / 2, -v / 2, u, v);
+          if (!glass) {
+            c.fillStyle = "#373a45";
+            c.fillRect(-1, -v / 2, 2, v);
+            c.fillRect(-u / 2, -v * 0.15, u, 2);
+            c.fillStyle = "#f4f8ff";
+            c.fillRect(-u / 2 - 8, v / 2, u + 16, 5);
+          }
+          c.restore();
+        }
+    });
+  }
+  const facades = ["#b2755c", "#b6a08a", "#956252", "#b8b4ad", "#4d6682", "#61778a", "#212641", "#141b30"].map((v, i) =>
+    gloss(white, i >= 4 ? 0.3 : 0, i >= 4 ? 0.28 : 0.77, wallMap(v, i >= 4, i >= 6)),
+  );
+  const brick = gloss(
+    white,
+    0,
+    0.75,
+    tex(512, 512, (c) => {
+      c.fillStyle = "#c3a395";
+      c.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 32; i++)
+        for (let j = -1; j < 14; j++) {
+          c.fillStyle = "hsl(" + (12 + rnd() * 12) + ",36%," + (39 + rnd() * 16) + "%)";
+          c.fillRect(40 * j + 20 * (i % 2), 16 * i, 39, 15);
+        }
+      noise(c, 512, 512, 26000, 0.18);
+    }),
+  );
+  const roof = gloss(
+    white,
+    0.11,
+    0.51,
+    tex(512, 512, (c) => {
+      c.fillStyle = "#dbe6f4";
+      c.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 9; i++) {
+        c.fillStyle = "#73869f";
+        c.fillRect(i * 64, 0, 3, 512);
+        c.fillStyle = "#ffffff";
+        c.fillRect(i * 64 + 3, 0, 4, 512);
+      }
+      for (let i = 0; i < 560; i++) {
+        c.fillStyle = "rgba(252,254,255," + rnd() * 0.48 + ")";
+        c.beginPath();
+        c.ellipse(rnd() * 512, rnd() * 512, rnd() * 21, 8 + rnd() * 83, 0.02, 0, tau);
+        c.fill();
+      }
+      noise(c, 512, 512, 20000, 0.05);
+    }),
+  );
+  const iceRoad = gloss(
+    white,
+    0.14,
+    0.36,
+    tex(512, 512, (c) => {
+      const gr = c.createLinearGradient(0, 0, 512, 0);
+      ["#fcfeff", "#d2e1f2", "#a3bdd9", "#b3c7dc", "#a5bdd8", "#d5e5f2", "#fff"].forEach((col, i) => gr.addColorStop(i / 6, col));
+      c.fillStyle = gr;
+      c.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 280; i++) {
+        c.fillStyle = "#ffffff21";
+        c.fillRect(rnd() * 512, rnd() * 512, 1 + rnd() * 3, rnd() * 140);
+      }
+      noise(c, 512, 512, 27000, 0.075);
+    }),
+  );
+  const asphalt = gloss(
+    white,
+    0.12,
+    0.38,
+    tex(512, 512, (c) => {
+      c.fillStyle = "#45566d";
+      c.fillRect(0, 0, 512, 512);
+      noise(c, 512, 512, 38000, 0.22);
+      for (let x of [9, 503]) {
+        c.fillStyle = "#ffc63d";
+        c.fillRect(x, 0, 4, 512);
+      }
+      for (let x of [169, 340])
+        for (let y = 0; y < 512; y += 128) {
+          c.fillStyle = "#f2f4ff";
+          c.fillRect(x, y, 5, 71);
+        }
+    }),
+  );
+  function building(s, x, w, h, d, kind, ground = -12) {
+    const g = group(s, x, ground, d / 2);
+    box(g, facades[kind], 0, h / 2, 0, w, h, d);
+    box(g, coal, 0, h, 0, w + 1, 1.5, d + 1);
+    box(g, snow, 0, h + 0.9, 0, w + 1.4, 0.9, d + 1.4);
+    if (kind < 4) {
+      box(g, brick, 0, h + 3, 0, 6, 5, 5);
+      box(g, snow, 0, h + 5.7, 0, 7, 1.2, 6);
+      for (let j of [-1, 1]) cyl(g, steel, j * (w / 2 - 0.6), h / 2, -d / 2 - 0.2, 0.28, h);
+    } else {
+      box(g, facades[kind], 0, h + 4, 0, w * 0.62, 8, d * 0.7);
+      if (rnd() < 0.5) cyl(g, steel, 0, h + 14, 0, 0.32, 22);
+    }
+    return g;
+  }
+  function housing(a, b) {
+    for (let s = a; s <= b; s += 42)
+      for (let j of [-1, 1]) building(s, j * (43 + rnd() * 12), 33 + rnd() * 12, 53 + rnd() * 45, 39, Math.floor(rnd() * 4), -37);
+  }
+  housing(-20, 190);
+  housing(610, 1020);
+  for (let [a, b] of [
+    [-48, 208],
+    [569, 1070],
+  ])
+    strip(a, b, 155, snow, 0, -35);
+  function rooftop(a, b) {
+    strip(a, b, 33, roof);
+    for (let j of [-1, 1]) {
+      strip(a, b, 1.3, snow, 16 * j, 0.38);
+      strip(a, b, 0.36, steel, 15 * j, 0.17);
+      for (let i = a; i < b; i += 8) {
+        let g = group(i + 3.9, j * 15.8, -15);
+        box(g, brick, 0, -0.25, 0, 1.1, 29, 8.1);
+      }
+    }
+    for (let i = a + 18; i < b - 4; i += 31) {
+      let g = group(i, rnd() > 0.5 ? 13 : -13);
+      box(g, brick, 0, 2.8, 0, 4, 6, 6);
+      box(g, snow, 0, 6, 0, 4.8, 0.76, 6.6, 0.35);
+      shadow(g, 0, 0, 9, 12);
+    }
+  }
+  rooftop(-40, 68);
+  rooftop(110, 171);
+  rooftop(733, 792);
+  rooftop(844, 914);
+  for (let a of [110, 733, 844]) {
+    let g = group(a);
+    box(g, brick, 0, -15, 0, 33, 30, 1.2);
+    box(g, snow, 0, 0.12, 0, 34, 0.72, 1);
+    for (let j of [-1, 1]) {
+      let p = box(g, roof, 8.2 * j, -2, -0.3, 17, 0.6, 1.7);
+      p.rotation.z = -j * 0.25;
+    }
+  }
+  // Frosted factory glazing, release shards as the player crosses the sill.
+  const front = group(207),
+    glass = put(front, new T.Group());
+  for (let j of [-1, 1]) {
+    box(front, brick, 30 * j, 6, 0, 36, 84, 2);
+    box(front, cream, 12 * j, 10, -1, 1, 24, 2);
+  }
+  box(front, brick, 0, 34, 0, 26, 24, 2);
+  box(front, brick, 0, -18, 0, 26, 36, 2);
+  box(front, snow, 0, -0.2, -1, 26, 1.5, 3);
+  box(glass, flat(0xb7e1fa, null, 0.63), 0, 11, 0, 24, 22, 0.18);
+  for (let i of [-6, 0, 6]) box(glass, coal, i, 11, -0.3, 0.24, 22, 0.3);
+  for (let y of [7, 14, 21]) box(glass, coal, 0, y, -0.3, 24, 0.28, 0.3);
+  const shards = [],
+    shardGeo = new T.BufferGeometry();
+  shardGeo.setAttribute("position", new T.Float32BufferAttribute([-1, -1, 0, 1, -0.5, 0, 0.34, 1.4, 0], 3));
+  for (let i = 0; i < 56; i++) {
+    let o = mesh(front, shardGeo, flat(i % 3 ? 0xcdf1ff : white, null, 0.69), 0, 0, 0);
+    shards.push(o);
+  }
+  const kit = group(220, 0, 0, 145);
+  box(kit, wood, 0, -29, 54, 103, 1, 145);
+  box(kit, gloss(0xffe1b4, 0.02, 0.53), 2, -1.2, 38, 32, 2.4, 102, 1);
+  for (let j of [-1, 1]) {
+    box(kit, 0xf4e3cf, 39 * j, 6, 57, 1, 78, 144);
+    for (let i = 0; i < 6; i++) {
+      let z = 20 * i;
+      box(kit, mint, 27 * j, -12, z, 18, 26, 19.7, 0.9);
+      box(kit, china, 27 * j, 1.5, z, 19, 1.2, 20, 0.4);
+      box(kit, mint, 31 * j, 27, z, 14, 16, 19.6, 0.6);
+      box(kit, steel, 23.8 * j, 23, z, 0.5, 0.5, 8);
+    }
+  }
+  box(kit, 0xf9e6ca, 0, 39, 56, 82, 1, 142);
+  for (let z of [20, 58, 97]) {
+    cyl(kit, coal, 0, 35, z, 0.16, 9);
+    mesh(kit, new T.CylinderGeometry(2, 5, 3, 24), coal, 0, 31, z);
+    cyl(kit, flat(0xffedbf), 0, 29.35, z, 4.8, 0.4);
+  }
+  box(kit, mint, 23, 1, 95, 21, 56, 19, 2);
+  box(kit, steel, 12.4, 6, 95, 0.6, 0.8, 19);
+  box(kit, steel, 12, 12, 89, 0.7, 9, 0.7);
+  cyl(kit, steel, 14, 3, 20, 3, 6);
+  ball(kit, coal, 14, 6, 20, 2.9, 0.75, 2.9);
+  cyl(kit, coal, 14, 7, 20, 0.8, 1);
+  pipe(kit, coal, 0.38, [14, 5, 21], [14, 6, 25], [14, 2, 25], [14, 1, 22]);
+  for (let z of [32, 46, 60]) {
+    cyl(kit, china, 14, 2.6, z, 2.5, 5);
+    hoop(kit, china, 14, 3, z + 2, 1.5, 0.37).rotation.y = pi / 2;
+  }
+  box(kit, wood, 0, -28.9, 133, 105, 1, 54);
+  for (let j of [-1, 1]) box(kit, brick, j * 23, -1, 137, 2, 60, 45);
+  const wc = group(355);
+  basin(wc, china, 0, 0, 17, 19, 14);
+  box(wc, china, 0, 7, 20, 32, 30, 8, 2);
+  box(wc, china, 0, 22, 20, 34, 3, 10, 1);
+  hoop(wc, china, 0, 0.8, 15, 14, 2).position.y = 13;
+  ball(wc, china, 0, 13, 16, 14, 15, 1.3);
+  hoop(wc, china, 0, 1, 0, 15, 2.1).rotation.x = pi / 2;
+  cyl(wc, gloss(0x23aadd, 0.24, 0.14), 0, 0.04, 0, 14, 0.1);
+  box(wc, brick, 0, 12, 27, 90, 68, 2);
+  const pipeWall = group(339, 0, 0, 241);
+  pipeWall.position.set(0, 0, 0);
+  const pipeGeo = new T.TubeGeometry(
+    new T.CatmullRomCurve3(Array.from({ length: 82 }, (_, i) => pos(339 + (i * 241) / 81, 0, 12))),
+    142,
+    16,
+    44,
+    false,
+  );
+  const sewer = brick.clone();
+  sewer.side = T.BackSide;
+  sewer.map = brick.map.clone();
+  sewer.map.repeat.set(7, 3);
+  sewer.map.needsUpdate = true;
+  mesh(pipeWall, pipeGeo, sewer, 0, 0, 0);
+  const tunnelParts = [pipeWall];
+  for (let z = 366; z <= 580; z += 26) {
+    let g = group(z);
+    tunnelParts.push(g);
+    hoop(g, steel, 0, 12, 0, 15.8, 0.48);
+    for (let j of [-1, 1]) box(g, flat(0xffda83), 13 * j, 5, 0, 1, 0.6, 2);
+  }
+  let bed = strip(339, 580, 21, gloss(0x264051, 0.31, 0.18));
+  tunnelParts.push(bed.parent);
+  for (let [a, b] of [
+    [579, 681],
+    [965, 1000],
+    [1194, 1212],
+    [1930, 2050],
+    [2110, 2210],
+  ]) {
+    strip(a, b, 29, iceRoad);
+    for (let j of [-1, 1]) strip(a, b, 14, snow, 21 * j, -0.06);
+  }
+  const bus = group(607);
+  for (let s of [602, 626, 650, 676, 942, 970, 1000]) {
+    for (let j of [-1, 1]) {
+      let g = group(s, j * 21);
+      cyl(g, 0x62524a, 0, 6, 0, 0.52, 13);
+      for (let k = 0; k < 6; k++) {
+        const x = j * (2 + rnd() * 3),
+          z = rnd() * 6 - 3,
+          y = 9 + k * 1.35;
+        pipe(g, 0x604639, 0.18, [0, 5 + k, 0], [x * 0.57, y - 1, z * 0.4], [x, y, z]);
+        pipe(g, snow, 0.16, [0, 5.4 + k, 0], [x * 0.57, y - 0.7, z * 0.4], [x, y + 0.3, z]);
+      }
+    }
+  }
+
+  box(bus, 0xe8e2c8, 0, 5, 0, 33, 10, 8, 1);
+  box(bus, 0x447e80, 0, 3, 0, 33.2, 3, 8.1);
+  for (let i = -3; i <= 3; i++) box(bus, 0x273848, i * 4.4, 7, -4, 4, 3.8, 0.3);
+  for (let j of [-1, 1]) {
+    cyl(bus, coal, j * 11, 1, 0, 2.1, 8.7).rotation.x = pi / 2;
+    cyl(bus, steel, j * 11, 1, -4.45, 1, 0.45).rotation.x = pi / 2;
+  }
+  // Onion domes above the market's entrance.
+  const market = group(1044, 0, 0, 156);
+  for (let i = -2; i <= 2; i++) {
+    const a = put(market, new T.Group(), i * 12, 23, i === 0 ? 17 : 8),
+      height = [12, 23, 36, 22, 16][i + 2];
+    cyl(a, brick, 0, height / 2, 0, 6, height);
+    for (let k of [1, 4, height - 1]) cyl(a, cream, 0, k, 0, 6.4, 1);
+    for (let j = -1; j <= 1; j++) box(a, coal, j * 3, height - 5, -5.6, 1.38, 5, 0.6, 0.26);
+    let pts = [
+      [0, 0],
+      [5, 0],
+      [7, 3],
+      [7.4, 6],
+      [6.8, 8],
+      [3.7, 12],
+      [1, 16],
+      [0, 19],
+    ].map(([x, y]) => new T.Vector2(x, y));
+    let color = ["#d69419", "#176e5a", "#ad3032", "#d5881a", "#25846a"][i + 2];
+    let swirl = tex(256, 256, (c) => {
+      c.fillStyle = color;
+      c.fillRect(0, 0, 256, 256);
+      c.strokeStyle = "#ffe8ae";
+      c.lineWidth = 6;
+      for (let k = -8; k <= 9; k++) {
+        c.beginPath();
+        c.moveTo(k * 32, 0);
+        c.lineTo(k * 32 + 145, 256);
+        c.stroke();
+      }
+    });
+    mesh(a, new T.LatheGeometry(pts, 48), gloss(white, 0.22, 0.34, swirl), 0, height, 0);
+    cyl(a, amber, 0, height + 19, 0, 0.28, 7);
+    ball(a, amber, 0, height + 22, 0, 1);
+  }
+  box(market, brick, 0, 24, 0, 81, 11, 3);
+  box(market, brick, 0, -17, 0, 81, 34, 3);
+  box(market, brick, 0, -13, -62, 50, 25, 36);
+  box(market, snow, 0, -0.55, -62, 50, 1, 36);
+  label(market, "SNOW MARKET", 0, 24, -1.6, 44, 7, "#8f2930", "#ffdb7b");
+  box(market, gloss(0xf6e2c9, 0.1, 0.35), 0, -0.65, 76, 66, 1.3, 154);
+  box(market, 0xd2c4b3, 0, 20, 79, 68, 1, 154);
+  for (let i = 0; i < 9; i++) {
+    box(market, flat(0xfff6d3), 0, 19, 10 + i * 16, 12, 0.22, 5);
+    box(market, 0x988576, 0, 0.013, 10 + i * 16, 65, 0.02, 0.06);
+  }
+  const groceries = gloss(
+    white,
+    0.05,
+    0.5,
+    tex(1024, 512, (c) => {
+      c.fillStyle = "#251e1c";
+      c.fillRect(0, 0, 1024, 512);
+      for (let j = 0; j < 5; j++)
+        for (let i = 0; i < 24; i++) {
+          let x = i * 43,
+            y = j * 102,
+            co = ["#c02b28", "#eda537", "#2e7565", "#ded1ac", "#285689"][Math.floor(rnd() * 5)];
+          c.fillStyle = co;
+          c.fillRect(x, y + 9, 41, 88);
+          c.fillStyle = "#fff1d1";
+          c.fillRect(x + 2, y + 22, 37, 18);
+          c.fillStyle = "#462024";
+          c.font = "bold 10px Arial";
+          c.fillText(["MILK", "OATS", "SOUP", "TEA"][i % 4], x + 5, y + 35);
+          c.fillStyle = "#ffd392";
+          c.beginPath();
+          c.arc(x + 20, y + 62, 13, 0, tau);
+          c.fill();
+          c.fillStyle = "#b12b26";
+          c.fillRect(x, y + 92, 43, 9);
+        }
+    }),
+  );
+  const doors = [];
+  for (let j of [-1, 1]) {
+    box(market, brick, 26 * j, 5, 0, 29, 29, 3);
+    box(market, cream, 31 * j, 10, 78, 1, 21, 156);
+    box(market, coal, 21 * j, 9, 152, 19, 20, 1);
+    let door = put(market, new T.Group(), 6 * j, 0, 152);
+    doors.push([j, door]);
+    box(door, flat(0xaaccdd, null, 0.34), 0, 9, 0, 12, 18, 0.4);
+    for (let k of [-1, 1]) box(door, steel, k * 5.9, 9, 0, 0.34, 18, 0.6);
+    box(door, coal, -5 * j, 7, -0.5, 0.46, 5, 0.6);
+    for (let i = 0; i < 5; i++) {
+      let z = 18 + i * 27;
+      box(market, groceries, j * 16, 6, z, 8, 12, 22);
+      box(market, 0x94242b, j * 16, 12, z, 8.3, 0.65, 22.5);
+      shadow(market, 16 * j, z, 15, 28);
+    }
+  }
+  // Suspension bridge over the East River.
+  strip(1239, 1255, 24, asphalt, 0, -0.1);
+  for (let j of [-1, 1]) {
+    building(1018, j * 58, 32, 55, 47, 2, -28);
+    building(1215, j * 60, 33, 55, 36, 4, -29);
+  }
+  const river = group(1410, 0, -33, 290);
+  box(river, gloss(0x37759b, 0.33, 0.21), 0, 0, 0, 850, 0.5, 530);
+  for (let i = 0; i < 115; i++)
+    box(river, flat(0xa2d9ee, null, 0.48), rnd() * 510 - 255, 0.4, rnd() * 390 - 195, 2 + rnd() * 13, 0.03, 0.32);
+  for (let s = 1255; s < 1930; s += 45) {
+    strip(s, Math.min(s + 45, 1930), 24, asphalt);
+    for (let j of [-1, 1]) {
+      strip(s, Math.min(s + 45, 1930), 4, snow, 14 * j, 0.13);
+      if (s < 1610) {
+        strip(s, s + 45, 0.45, steel, j * 12, 2.5);
+        for (let k = 0; k < 5; k++) box(group(s + k * 9), coal, 12 * j, 1.3, 0, 0.37, 2.6, 0.37);
+      }
+    }
+  }
+  for (let j of [-1, 1]) {
+    for (let s of [1315, 1545]) {
+      let a = group(s);
+      box(a, brick, 16 * j, 9, 0, 7, 84, 10);
+      box(a, cream, 16 * j, 51, 0, 8, 2, 11);
+      box(a, snow, 16 * j, 52, 0, 8.5, 1, 11);
+      box(a, cream, 8 * j, 43, 0, 21, 6, 9).rotation.z = -j * 0.46;
+      box(a, brick, 8 * j, 49, 0, 17, 6, 10);
+      if (j === 1) label(a, "BROOKLYN", 0, 49, -5.1, 20, 3.4, "#1b4456", "#ffe8cc");
+    }
+    for (let [a, b, l, r] of [
+      [1255, 1315, 6, 51],
+      [1315, 1545, 51, 51],
+      [1545, 1610, 51, 6],
+    ]) {
+      let g = group(a, 0, 0, b - a);
+      g.position.set(0, 0, 0);
+      g.rotation.y = 0;
+      let cable = [];
+      for (let i = 0; i <= 24; i++) {
+        let u = i / 24,
+          s = a + (b - a) * u,
+          h = l + (r - l) * u - (l === r ? 156 : 24) * u * (1 - u);
+        let v = pos(s, 13 * j, h);
+        cable.push(v.toArray());
+        if (i % 2 === 0 || b - a > 80) cyl(g, coal, v.x, v.y - h / 2, v.z, 0.11, h);
+      }
+      pipe(g, coal, 0.44, ...cable);
+    }
+    for (let i = 0; i < 19; i++) building(1300 + i * 18, j * (120 + rnd() * 85), 25, 60 + rnd() * 127, 24, 4 + (i % 2), -48);
+  }
+  function tower(s, x) {
+    const g = group(s, x, -9);
+    for (let [w, h, y] of [
+      [34, 66, 33],
+      [26, 43, 87],
+      [20, 24, 120],
+      [14, 12, 138],
+      [8, 10, 149],
+    ]) {
+      box(g, facades[5], 0, y, 0, w, h, w);
+      for (let k of [-1, 0, 1]) box(g, cream, k * w * 0.38, y, -w / 2, 0.85, h, 0.9);
+      box(g, cream, 0, y + h / 2, 0, w + 1, 1, w + 1);
+    }
+    cyl(g, steel, 0, 164, 0, 1, 26);
+    ball(g, flat(0xff5629), 0, 177, 0, 1.5);
+  }
+  tower(1750, -56);
+  tower(1920, 58);
+  tower(2400, 55);
+  // Spires across the water leave a clear opening down the bridge.
+  tower(1574, -76);
+  tower(1590, 92);
+  const signs = [],
+    taxiYellow = gloss(0xffb515, 0.2, 0.24);
+  function cab(s, j) {
+    const g = group(s, 16 * j);
+    box(g, taxiYellow, 0, 1.6, 0, 5.4, 2.3, 11, 0.78);
+    box(g, 0x162842, 0, 3, 0, 4.7, 2.3, 6, 0.8);
+    box(g, taxiYellow, 0, 4.1, 0, 4.4, 0.4, 5, 0.18);
+    box(g, cream, 0, 4.65, 0, 2.2, 0.85, 0.8);
+    label(g, "TAXI", 0, 4.64, -0.42, 2, 0.66, "#ffc840", "#11172c");
+    for (let k of [-1, 1]) {
+      for (let z of [-3.4, 3.4]) cyl(g, coal, k * 2.55, 1, z, 1, 0.65).rotation.z = pi / 2;
+      box(g, flat(0xf53525), k * 1.8, 1.8, -5.5, 1.3, 0.6, 0.2);
+    }
+    shadow(g, 0, 0, 10, 16);
+  }
+  for (let [a, b] of [
+    [1610, 1930],
+    [2210, 2620],
+  ]) {
+    for (let s = a; s < b; s += 34) {
+      let late = a > 2000;
+      if (late) strip(s, s + 34, 24, asphalt);
+      for (let j of [-1, 1]) {
+        strip(s, s + 34, 14, snow, 19 * j, 0.16);
+        let h = 57 + rnd() * 90,
+          g = building(s, j * (40 + rnd() * 6), 32, h, 31, (late ? 6 : 4) + Math.floor(rnd() * 2), -6);
+        box(g, 0x142c45, -16 * j, 12, 0, 2, 10, 30);
+        for (let k = -3; k <= 3; k++) box(g, flat(late ? 0xffba59 : 0x8badbe), -17.05 * j, 10, k * 4, 0.12, 5.3, 3.55);
+        box(g, late ? 0xcc2444 : 0x00604e, -18 * j, 14, 0, 4, 0.65, 29);
+
+        if (late) {
+          let panel = put(g, new T.Group(), -17 * j, 26, 0);
+          panel.rotation.y = j * 0.97;
+          const [title, bg] = [
+            ["NYC", "#ff2462"],
+            ["PENGU", "#155eff"],
+            ["BROADWAY", "#e84717"],
+            ["DASH!", "#841ce5"],
+            ["2027", "#00949c"],
+          ][Math.floor(rnd() * 5)];
+          box(panel, coal, 0, 0, 0, 21, 28, 1);
+          label(panel, title, 0, 4, -0.55, 20, 15, bg);
+          label(panel, "✦   NEW YORK   ✦", 0, -8, -0.55, 20, 7, "#101335", "#ffde39");
+          signs.push(box(panel, flat(0xff6890), 0, 13, -0.55, 20, 0.8, 0.3));
+        }
+        let pole = group(s, j * 12);
+        cyl(pole, coal, 0, 6, 0, 0.2, 12);
+        box(pole, coal, -j * 2, 12, 0, 4, 0.25, 0.28);
+        box(pole, flat(0xffe4a9), -j * 4, 11.85, 0, 1.6, 0.42, 0.8);
+        if ((s - a) % 68 === 0 && j === 1) {
+          box(pole, coal, -4, 10, 0, 1.5, 4, 1);
+          for (let i = 0; i < 3; i++) ball(pole, i === 2 ? ice : 0x412023, -4, 11 - i, -0.55, 0.42);
+        }
+      }
+      if ((s - a) % 68 === 0) {
+        cab(s + 15, (s - a) % 136 === 0 ? -1 : 1);
+        for (let i = -5; i <= 5; i++) box(group(s), 0xe9eff4, i * 1.9, 0.045, 0, 1.08, 0.06, 5);
+      }
+    }
+  }
+  // Frozen lake, fir trees and warm park lamps.
+  for (let [a, b] of [
+    [1930, 2050],
+    [2110, 2210],
+  ])
+    for (let j of [-1, 1]) strip(a, b, 35, snow, j * 38, -0.27);
+  const pond = group(2075, 0, -12, 155);
+  box(pond, gloss(0x73b3c9, 0.36, 0.17), 0, 0, 0, 320, 0.6, 279);
+  const firGeo = new T.ConeGeometry(1, 1, 11);
+  for (let s = 1930; s < 2210; s += 12)
+    for (let j of [-1, 1]) {
+      let g = group(s, j * (17 + rnd() * 7)),
+        h = 14 + rnd() * 13;
+      cyl(g, 0x693d2d, 0, 3, 0, 0.7, 8);
+      for (let k = 0; k < 3; k++) {
+        let r = h * (0.29 - 0.05 * k),
+          y = h * (0.37 + k * 0.22);
+        mesh(g, firGeo, 0x164847, 0, y, 0, r, h * 0.49, r);
+        mesh(g, firGeo, snow, 0, y + 1.4, 0, r * 0.94, h * 0.46, r * 0.94);
+      }
+      if ((s - 1930) % 36 === 0) {
+        let l = group(s, 11 * j);
+        cyl(l, coal, 0, 4, 0, 0.24, 8);
+        ball(l, flat(0xffdf86), 0, 8, 0, 0.9);
+      }
+    }
+  const gate = group(2520);
+  for (let j of [-1, 1]) {
+    box(gate, 0x123955, 12 * j, 9, 0, 2, 18, 2);
+    box(gate, ice, 12 * j, 9, -1.1, 0.64, 18, 0.24);
+  }
+  label(gate, "FINISH", 0, 16, 0, 28, 8, "#ff2255");
+  label(gate, "TIMES SQUARE", 0, 22, 0, 26, 3);
+  for (let k = 0; k < 3; k++)
+    for (let i = -8; i <= 8; i++) box(gate, (i + k) % 2 ? white : coal, i * 1.4, 0.1, k * 1.4, 1.4, 0.12, 1.4);
+  label(gate, "NEW YORK", 0, 19, 62, 57, 21, "#155eff");
+  const sprayGeo = new T.BufferGeometry();
+  sprayGeo.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(3 * 64), 3));
+  const spray = put(
+    world,
+    new T.Points(sprayGeo, new T.PointsMaterial({ color: white, size: 0.115, transparent: true, opacity: 0.84, depthWrite: false })),
+  );
+  spray.frustumCulled = false;
+  return {
+    sky,
+    setVisible(on) {
+      sky.visible = flurry.visible = on;
+      spray.visible = false;
+    },
+    frame({ s, x, t, cam, hemi, sun, light, fog, menu, quality, me }) {
+      const drain = s >= 358 && s < 580,
+        indoor = (s >= 207 && s < 358) || (s >= 1044 && s < 1196),
+        night = sat((s - 1690) / 580);
+      sky.material.uniforms.night.value = night;
+      sky.visible = !drain || s > 510;
+      fog.color.set(drain && s < 527 ? 0x4b3841 : indoor ? 0xfff3dc : 0xbdd5ec);
+      if (!drain && !indoor) fog.color.lerp(new T.Color(0x302751), night);
+      fog.near = drain ? 25 : indoor ? 60 : 92;
+      fog.far = drain ? 118 : indoor ? 220 : 305;
+      world.background.copy(fog.color);
+      sun.color.set(0xffedd6);
+      hemi.color.set(0xdbeaff);
+      hemi.groundColor.set(0x9baeda);
+      sun.intensity = drain ? 0.1 : indoor ? 1.1 : 2.05 - 1.45 * night;
+      hemi.intensity = drain ? 0.36 : 1.28 - 0.59 * night;
+      world.environmentIntensity = drain ? 0.18 : 0.59 - 0.37 * night;
+      light.color.set(drain ? 0xffb36c : night > 0.75 ? 0xff68a3 : 0xffe9d6);
+      light.intensity = drain ? 310 : indoor ? 49 : 18 + 70 * night;
+      for (let o of tunnelParts) o.visible = drain;
+      wc.visible = s > 215 && s < 358;
+      front.visible = s < 239;
+      glass.visible = s < 207;
+      let age = sat((s - 207) / 29);
+      for (let [i, o] of shards.entries()) {
+        o.visible = age > 0 && age < 1;
+        if (!o.visible) continue;
+        let a = i * 2.4,
+          d = (i % 9) + 2 + age * 16;
+        o.position.set(Math.cos(a) * d, 6 + Math.sin(a) * d + age * (8 - 12 * age), age * ((i % 13) + 9));
+        o.rotation.set(3 * age + i, 7 * age, i + age * 5);
+      }
+      bus.position.copy(pos(607, Math.min(46, (s - 552) * 1.12)));
+      for (let [j, d] of doors) d.position.x = j * (6 + 12 * sat((s - 1160) / 26));
+      flurry.visible = !indoor && !drain;
+      flurry.position.copy(pos(s, 0, 0));
+      flurry.rotation.y = 0;
+      if (flurry.visible) {
+        let a = specks.attributes.position;
+        specks.setDrawRange(0, quality === "low" ? 320 : 1200);
+        for (let i = 0; i < a.count; i++) a.setY(i, ((i * 13.7 + 54000 - t * 3.8) % 55) - 8);
+        a.needsUpdate = true;
+      }
+      spray.visible = !menu && me.speed > 8 && !me.air && (s < 171 || (s >= 580 && s < 1000) || (s >= 1930 && s < 2210));
+      if (spray.visible) {
+        spray.position.copy(pos(s, x, 0));
+        spray.rotation.y = me.yaw;
+        const a = sprayGeo.attributes.position;
+        for (let i = 0; i < a.count; i++) {
+          let u = (t * 3 + i * 0.3853) % 1;
+          a.setXYZ(i, (i % 2 ? 1 : -1) * (1.1 + u * (1 + Math.sin(i))), 0.1 + u * (1 - u) * (1 + (i % 5)), -u * 5);
+        }
+        a.needsUpdate = true;
+      }
+      for (let [i, o] of signs.entries()) o.material.color.setHSL((i * 0.27 + t * 0.24) % 1, 0.87, 0.68);
     },
   };
 }

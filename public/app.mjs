@@ -1,13 +1,13 @@
-import {zone} from './course.mjs?v=1.0.0'
-import { stageOrientation, localDelta } from "./view-config.mjs?v=1.0.0";
-import { KartAudio } from "./audio.mjs?v=1.0.0";
-import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=1.0.0";
-import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=1.0.0";
-import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=1.0.0";
-import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=1.0.0";
-import { NetSync } from "./netsync.mjs?v=1.0.0";
-import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=1.0.0";
-import { createAccount, POINTS, MIN_PLAYERS } from "./account.mjs?v=1.0.0";
+
+import { stageOrientation, localDelta } from "./view-config.mjs?v=1.1.0";
+import { KartAudio } from "./audio.mjs?v=1.1.0";
+import { KARTS, STAT_LABELS, getKart, safeKart } from "./karts.mjs?v=1.1.0";
+import { MAPS, ITEMS, createRace, step, setInput, snapshot, makeTrack, clamp, remoteState, grantGauge, relayEvents } from "./core.mjs?v=1.1.0";
+import { createVisual, drawMap, hex, setBoxLocations, roundedPath } from "./visual.mjs?v=1.1.0";
+import { RTDB, P2PHost, P2PGuest, validCode } from "./p2p.mjs?v=1.1.0";
+import { NetSync } from "./netsync.mjs?v=1.1.0";
+import { FIREBASE, ICE_SERVERS } from "./firebase-config.js?v=1.1.0";
+import { createAccount, POINTS, podiumPoints } from "./account.mjs?v=1.1.0";
 
 const $ = (id) => document.getElementById(id),
   show = (id, v) => $(id).classList.toggle("hidden", !v);
@@ -24,7 +24,7 @@ const ICON = {
 $("resetKart").innerHTML = ICON.reset;
 $("exit").innerHTML = ICON.close;
 let selectedKart = "crest", draftKart = "crest";
-let selected = "home",
+let selected = "snow",
   visual,
   local,
   net = null,
@@ -228,6 +228,7 @@ function readInput() {
 // ------------------------------------------------------------------ menu
 // Layout choice is local to each client; never affects race simulation.
 const pref = { get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}} };
+selected=pref.get("pengu-map")==="home"?"home":"snow";
 selectedKart = safeKart(pref.get('tk-kart'));
 // Audio starts enabled, but Web Audio must be unlocked by an actual user gesture.
 const readVolume = (k, fallback) => { const value=pref.get(k); return value===null||!Number.isFinite(Number(value))?fallback:clamp(Number(value),0,1); };
@@ -327,10 +328,18 @@ function setMap(id, source) {
   visual.build(track);
 }
 function menuMap(id) {
-  selected = id;
+  const m=MAPS.find(x=>x.id===id)||MAPS[0];
+  selected=id=m.id;
+  $("mapChoice").value=id;
+  $("routeLabel").textContent=m.en+"   /   "+m.level;
+  $("routeName").textContent=m.name;
+  $("routeNote").textContent=id==="snow"?"설원 옥상에서 타임스 스퀘어까지":"세면대에서 장난감 방까지";
+  $("mapSwitch").textContent=id==="snow"?"집 안 대탈출로 변경":"뉴욕 스노우 런으로 변경";
   preview = createRace(id, [{ id: "local", name: $("name").value || "RACER", kart: selectedKart }], 1, 1);
   setMap(id, preview);
 }
+$("mapChoice").onchange=e=>{pref.set("pengu-map",e.target.value);menuMap(e.target.value)};
+$("mapSwitch").onclick=()=>{if(isHost()&&p2p&&mode==="lobby")p2p.setMap(selected==="home"?"snow":"home")};
 $("difficulty").value = "normal";
 // graphics always start on "low" (change it in the menu if your PC is fast)
 $("quality").value = new URLSearchParams(location.search).get("q") || "medium";
@@ -410,8 +419,9 @@ function lobby(s) {
   roomCode = s.code;
   $("roomDisplay").textContent = s.code;
   const m = MAPS.find((x) => x.id === s.map);
-  $("lobbyInfo").textContent = `${m?.name || ""} · 1,800 m · ${s.players.length}/${s.count}명`;
+  $("lobbyInfo").textContent = `${m?.name || ""} · ${m?.level} · ${s.players.length}/${s.count}명`;
   if (s.map && s.map !== selected && visual) menuMap(s.map); // background follows the room's map
+  show("mapSwitch",onlineMode==="p2p"&&s.host===myId);
   const rows = [];
   for (const p of s.players) {
     const row = document.createElement("div");
@@ -780,7 +790,7 @@ function hud(s) {
   if (!r) return;
   $("rank").textContent = r.rank;
   $("pctValue").textContent = Math.floor(clamp(r.progress/track.length,0,1)*100);
-  $("mapTitle").textContent=zone(r.progress);$("routeFill").style.width=clamp(100*r.progress/track.length,0,100)+"%";
+  $("mapTitle").textContent=track.route.zone(r.progress);$("routeFill").style.width=clamp(100*r.progress/track.length,0,100)+"%";
   $("timer").textContent = time(s.time);
   $("speed").textContent = String(Math.round(Math.abs(r.speed) * 6.4)).padStart(3, "0");
   $("speedRing").style.setProperty("--speed", `${clamp(Math.abs(r.speed) * 6.4 * 1.1, 0, 360)}deg`);
@@ -859,7 +869,7 @@ function hud(s) {
   fx("shrink", r.shrink > 0);
   if (performance.now() > toastUntil) $("toast").textContent = "";
   if (performance.now() > bannerUntil) $("banner").textContent = "";
-  audio.setFinal(r.progress>1500);
+  audio.setFinal(r.progress>track.length-300);
   audio.drive(r, {active:mode==='race',gas:input.gas,warning:!!incoming,paused:!!(local&&!p2p&&confirmOpen())});
   if (s.phase === "results") results(s);
 }
@@ -891,6 +901,7 @@ function events(s) {
     }
     const it = ITEMS[e.item];
     switch (e.type) {
+      case "glass": sound("burst"); flash(); break;
       case "dive": sound("splash");flash();break;
       case "surface": toast(({soap:"비누 · 미끄러짐",milk:"우유 · 미끄러짐",flour:"밀가루 · 감속",cookie:"쿠키 부스트!",paw:"고양이 펀치!",eddy:"물살 주의!",yarn:"털실 공 충돌",rug:"러그 · 감속"})[e.kind]||"장애물 충돌",800);break;
       case "pickup":
@@ -1010,7 +1021,7 @@ function accountUI(a = account.state) {
     ? a.error
     : on
       ? `1등 ${p?.w1 || 0} · 2등 ${p?.w2 || 0} · 3등 ${p?.w3 || 0} · ${p?.games || 0}판`
-      : `${MIN_PLAYERS}인 이상 · 1~3등 ${POINTS.join("·")}점`;
+      : `1인 포함 · ${POINTS.join("·")}점`;
   $("accSub").classList.toggle("err", !!a.error);
   $("accLogin").textContent = a.busy ? "로그인 중…" : on ? "로그아웃" : "Google 로그인";
   $("accLogin").disabled = a.busy;
@@ -1069,16 +1080,14 @@ if (account.enabled) {
 function resultPoints(r) {
   const el = $("resultPoints");
   const finished = r?.finish !== null && r?.finish !== undefined;
-  const online = raceHumans >= MIN_PLAYERS;
-  const pts = online && finished && r.rank <= POINTS.length ? POINTS[r.rank - 1] : 0;
+  const pts=podiumPoints(r?.rank,raceHumans,finished);
   el.classList.toggle("gain", pts > 0);
   show("resultPoints", account.enabled);
   if (!account.enabled) return;
   const signed = !!account.state.user;
-  if (!online) el.textContent = `점수는 ${MIN_PLAYERS}명 이상 함께한 판에서만 올라요 (AI 레이스 제외)`;
-  else if (!pts) el.textContent = "3등 안에 들면 점수가 올라요!";
+  if (!pts) el.textContent = "3등 안에 들면 점수가 올라요!";
   else el.textContent = signed ? `+${pts}점 저장 중…` : `+${pts}점 — Google 로그인하면 기록돼요 (메뉴 위쪽)`;
-  if (!online || !signed) return;
+  if (!signed) return;
   account
     .award({ rank: r.rank, humans: raceHumans, finished, name: $("name").value.trim() || "RACER" })
     .then((res) => {

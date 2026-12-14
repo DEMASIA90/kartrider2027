@@ -1,5 +1,5 @@
-// Pengu Dash v1.0 — network-first, exact-version offline cache.
-const VERSION = '1.0.0';
+// Pengu Dash v1.1 — network-first, exact-version offline cache.
+const VERSION = '1.1.0';
 const CACHE = 'turbo-kart-v10-' + VERSION;
 const base = self.registration.scope;
 const abs = p => new URL(p, base).href;
@@ -64,7 +64,7 @@ self.addEventListener('fetch', e => {
     } catch(err) {
       const hit = await (await caches.open(CACHE)).match(nav ? shell : url.href);
       if (hit && valid(hit,nav ? shell : url.href)) return hit;
-      return new Response('KartRider: network asset unavailable', {status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
+      return new Response('Pengu Dash: network asset unavailable', {status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
     }
   })());
 });

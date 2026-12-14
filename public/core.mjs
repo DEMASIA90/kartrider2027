@@ -1,12 +1,15 @@
-import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=1.0.0";
+import { KARTS, getKart, kartPhysics, kartSize } from "./karts.mjs?v=1.1.0";
 // TURBO KART — shared race rules (no Three.js / DOM). Runs in browser (solo) and on the server (online).
 // v0.2: 2x wider tracks, elevation, dash panels, jump ramps (+ gaps), KartRider-style item mode, start/instant boost.
 
 export const G = 30; // gravity (units/s^2)
 export const KART = { max: 34, boostMax: 50, accel: 17, boostAccel: 32, brake: 30, reverse: -7 };
 
-import { end, base, lift, bearing, props, moving, pads, jumps } from "./course.mjs?v=1.0.0";
-export const MAPS = [{ id: "home", name: "집 안 대탈출", en: "HOME SPLASH", level: "1,800 m", width: 20, grip: 1 }];
+import { course, moving } from "./course.mjs?v=1.1.0";
+export const MAPS = [
+  { id: "home", name: "집 안 대탈출", en: "HOME SPLASH", level: "1,800 m", width: 20, grip: 1 },
+  { id: "snow", name: "뉴욕 스노우 런", en: "SNOWLINE NYC", level: "2,520 m", width: 20, grip: 0.96 },
+];
 export const ITEMS = {
   boost: { name: "부스터", icon: "🔥", color: "#ff8a2a", tip: "즉시 가속" },
   missile: { name: "미사일", icon: "🚀", color: "#ff4d5e", tip: "앞 카트 추적 · 공중으로 날림" },
@@ -25,20 +28,23 @@ export const wrap = (x, n) => ((x % n) + n) % n;
 export const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const smooth = (t) => t * t * (3 - 2 * t);
 
-export function makeTrack() {
+export function makeTrack(id) {
+  const map = MAPS.find((m) => m.id === id) || MAPS[0],
+    route = course(map.id),
+    { pads, jumps, end } = route;
   const features = [...pads.map(([s, x]) => [s, x, 8, 0.31]), ...jumps.map(([a]) => [a - 11, 0, 11, 1])].map(
     ([s0, x, len, span], id) => ({ id, type: "boost", s0, s1: s0 + len, len, span, lane: x / 10 }),
   );
-  return { ...MAPS[0], length: end, features };
+  return { ...map, length: end, features, route };
 }
 export function at(T, s, lane = 0) {
-  return { x: lane, z: s, y: base(s) + lift(s), s, tx: 0, tz: 1 };
+  return { x: lane, z: s, y: T.route.base(s) + T.route.lift(s), s, tx: 0, tz: 1 };
 }
 export function project(T, x, z) {
   return { ...at(T, z), lane: x, dist: Math.abs(x) };
 }
 export const inRange = (T, s, a, b) => s >= a && s < b;
-export const ground = (T, s) => ({ y: base(s) + lift(s), gap: false });
+export const ground = (T, s) => ({ y: T.route.base(s) + T.route.lift(s), gap: false });
 const empty = () => ({ gas: 0, brake: 0, steer: 0, drift: false, use: 0, use2: 0, swap: 0, reset: 0, ib: 0 });
 const BOT_NAMES = ["", "NEO", "MOMO", "BOLT", "LUNA", "JELLY", "KAI", "ROXY"];
 
@@ -129,8 +135,8 @@ export function createRace(
   });
   // item box rows (5 across), avoiding ramps / gaps / pads
   const boxes = [];
-  for (const s of [69, 217, 303, 382, 634, 722, 832, 995, 1099, 1210, 1280, 1360, 1470, 1530, 1684, 1768]) {
-    for (let j = -2; j <= 2; j++) {
+  for (const s of track.route.rows) {
+    for (let j of track.id === "snow" ? [-1.65, 0, 1.65] : [-2, -1, 0, 1, 2]) {
       const p = at(track, s, j * W * 0.17);
       boxes.push({ id: boxes.length, x: p.x, z: p.z, y: p.y, cd: 0 });
     }
@@ -816,7 +822,8 @@ export function step(g, dt) {
     // ---- steering ----
     const steer = locked ? 0 : i.steer * (r.speed < 0 ? -1 : 1);
     const turnRate = (r.drift ? 2.45 : 1.85) * clamp(Math.abs(r.speed) / 9, 0, 1) * (r.air ? 0.35 : 1) * spec.handling;
-    const wet = r.s > 130 && r.s < 440;
+    const { base, lift, props, jumps, bearing, dive } = T.route;
+    const wet = T.id === "home" && r.s > 130 && r.s < 440;
     const bend = (bearing(r.s + 1) - bearing(r.s)) * r.speed;
     r.yaw += (steer * turnRate - bend * 0.53 + (wet ? Math.sin(r.s * 0.081) * 0.48 : 0)) * dt;
     r.yaw = clamp(r.yaw * Math.exp(-dt * (r.drift ? 1.6 : 3.7)), -1, 1);
@@ -875,7 +882,8 @@ export function step(g, dt) {
     }
     const old = r.s;
     r.s = r.progress = r.z = Math.max(-20, r.z);
-    if (old < 135 && r.s >= 135) emit(g, "dive", r, { x: r.x, z: r.s });
+    if (T.id === "snow" && old < 207 && r.s >= 207) emit(g, "glass", r, { x: r.x, z: r.s });
+    if (old < dive && r.s >= dive) emit(g, "dive", r, { x: r.x, z: r.s });
     const airborne = jumps.some(([a, b]) => r.s > a && r.s < b);
     if (airborne !== r.air) emit(g, airborne ? "jump" : "land", r, { x: r.x, y: r.y, z: r.z, power: 12, speed: r.speed });
     r.air = airborne;

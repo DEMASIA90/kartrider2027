@@ -1,14 +1,14 @@
-// KartRider accounts — optional Google sign-in (Firebase Auth) + points in the Realtime Database.
+// Pengu Dash accounts — optional Google sign-in (Firebase Auth) + points in the Realtime Database.
 // Nothing here touches the race: playing without signing in works exactly as before.
 //
-// Points: only a top-3 finish in a race with 2+ people (AI don't count) → 1st 3 · 2nd 2 · 3rd 1.
+// Points: only a top-3 finish in a race of any size → 1st 3 · 2nd 2 · 3rd 1.
 // Stored per account at users/{uid}: { name, points, games, w1, w2, w3, updated }.
 // The Google name / e-mail / photo are never stored or shown — the ranking shows the racer name only.
 
 export const POINTS = [3, 2, 1];
-export const MIN_PLAYERS = 2;
+export const MIN_PLAYERS = 1;
 
-/** points for one race: 0 unless finished in the top 3 of a race with 2+ human players */
+/** points for one race: 0 unless finished in the top 3 including solo and AI races */
 export function podiumPoints(rank, humans, finished) {
   if (!finished || humans < MIN_PLAYERS || !(rank >= 1 && rank <= POINTS.length)) return 0;
   return POINTS[rank - 1];
@@ -145,7 +145,7 @@ export function createAccount({ config, dbURL, onChange = () => {}, store, getNa
     if (auth) await sdk.signOut(auth);
   }
 
-  /** record one finished online race. Returns { pts, total } or null when not recorded. */
+  /** record one race. Returns { pts, total } or null when not recorded. */
   async function award({ rank, humans, finished, name }) {
     const pts = podiumPoints(rank, humans, finished);
     if (!st.user || humans < MIN_PLAYERS) return { pts, saved: false };

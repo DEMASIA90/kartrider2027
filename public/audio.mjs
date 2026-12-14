@@ -6,6 +6,7 @@ const themes = {
   menu:    {bpm:110, key:0,  roots:[48,45,41,43,48,45,41,43], minor:[0,1,0,0,0,1,0,0], lead:'triangle'},
   village: {bpm:144, key:2,  roots:[48,43,45,41,48,43,41,43], minor:[0,0,1,0,0,0,0,0], lead:'triangle'},
   desert:  {bpm:150, key:-2, roots:[45,46,43,45,45,46,43,40], minor:[1,0,1,1,1,0,1,0], lead:'sawtooth'},
+  snow: {bpm:154,key:5,roots:[43,45,41,48,43,41,45,43],minor:[0,1,0,0,0,0,1,0],lead:"triangle"},
   ice:     {bpm:142, key:5,  roots:[45,41,48,43,45,41,48,43], minor:[1,0,0,0,1,0,0,0], lead:'sine'},
   city:    {bpm:158, key:0,  roots:[45,45,41,43,45,48,41,40], minor:[1,1,0,0,1,0,0,0], lead:'square'},
   coast:   {bpm:148, key:4,  roots:[48,45,41,43,48,45,41,43], minor:[0,1,0,0,0,1,0,0], lead:'triangle'},

@@ -1931,3 +1931,8 @@ body[data-orientation=portrait] #menu #solo{height:44px}
 }
 #menu .map-btn canvas{max-height:37px}
 #menu #notice:empty{display:none}
+#menu .course-picker{display:flex;align-items:center;gap:10px;margin:9px 0;font-size:12px;color:#addef3;white-space:nowrap}
+#menu #mapChoice{flex:1;width:0;font-weight:800;color:#ffde79;border-color:#5186a4;padding-left:12px}
+#menu #routeName{color:#ffdc68;font-size:clamp(26px,4.5vw,37px)}
+#menu #routeNote{margin:5px 0}
+@media(max-height:760px){body[data-orientation=portrait] #menu{padding-top:15vh}}
